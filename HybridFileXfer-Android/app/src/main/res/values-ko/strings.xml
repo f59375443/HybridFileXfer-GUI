@@ -11,15 +11,17 @@
     <string name="deng_dai_lian_jie">연결을 기다리는 중</string>
     <string name="service_start_failed">서비스 시작 실패, 포트: %1$d 가 사용 중입니다</string>
     <string name="yi_lian_jie">연결됨</string>
-    <string name="lian_jie_shi_bai">연결 실패</string>
     <string name="fu_wu_yi_guan_bi">서비스가 종료되었습니다</string>
-    <string name="fu_wu_yi_ting_zhi">서비스가 중지되었습니다</string>
     <string name="qi_dong_fu_wu_qi_bing_deng_dai_lian_jie">서버를 시작하고 연결을 기다리는 중</string>
     <string name="ting_zhi_fu_wu">서비스 중지</string>
     <string name="fu_wu_wei_yun_xing">서비스가 실행 중이지 않습니다</string>
     <string name="que_ren_chuan_shu">전송 확인</string>
-    <string name="chuan_shu_dao_dian_nao_mu_lu">선택한 %1$d 개의 파일을 상대방 디렉토리로 전송하시겠습니까?\n%2$s</string>
-    <string name="chuan_shu_dao_shou_ji_mu_lu">선택한 %1$d 개의 파일을 휴대폰 디렉토리로 전송하시겠습니까?\n%2$s</string>
+    <plurals name="chuan_shu_dao_dian_nao_mu_lu">
+        <item quantity="other">선택한 %1$d 개의 파일을 상대방 디렉토리로 전송하시겠습니까?\n%2$s</item>
+    </plurals>
+    <plurals name="chuan_shu_dao_shou_ji_mu_lu">
+        <item quantity="other">선택한 %1$d 개의 파일을 휴대폰 디렉토리로 전송하시겠습니까?\n%2$s</item>
+    </plurals>
     <string name="close">닫기</string>
     <string name="ben_di_wen_jian_jia_shu_qian">로컬 폴더 북마크</string>
     <string name="dian_nao_wen_jian_jia_shu_qian">상대방 폴더 북마크</string>
@@ -37,7 +39,6 @@
     <string name="shu_qian_yi_cun_zai">북마크가 이미 존재합니다</string>
     <string name="chuan_shu_shi_fa_sheng_yi_chang">전송 중 오류가 발생했습니다. 다시 연결하세요!</string>
     <string name="exit">종료</string>
-    <string name="conn">연결</string>
     <string name="mode_">모드:</string>
     <string name="refresh">새로 고침</string>
     <string name="start_service_and_wait_onnect">서버를 시작하고 연결을 기다리는 중</string>
@@ -47,19 +48,22 @@
     <string name="dian_nao_zhi_ding_wang_ka_ip">상대방이 지정한 네트워크 카드 IP:</string>
     <string name="you_xi_tong_mo_ren_fen_pei">시스템 기본 할당</string>
     <string name="dang_qian_wu_ren_wu">현재 작업이 없습니다</string>
-    <string name="que_ren_shan_chu_">선택한 %1$d 개의 파일을 삭제하시겠습니까?\n</string>
+    <plurals name="que_ren_shan_chu_">
+        <item quantity="other">선택한 %1$d 개의 파일을 삭제하시겠습니까?\n</item>
+    </plurals>
     <string name="que_ren_shan_chu">삭제 확인</string>
     <string name="shan_chu_wen_jian_shi_bai">파일 삭제 실패</string>
     <string name="shan_chu_zhong__">삭제 중……</string>
     <string name="delete_failed_message">%1$d 번째 파일:\n%2$s\n삭제 실패!</string>
     <string name="file_delete_success">파일 삭제 성공!</string>
     <string name="qing_xian_qu_xiao_xuan_ze">먼저 선택을 취소하세요!</string>
-    <string name="selected_items_count">%1$d 항목 선택됨</string>
+    <plurals name="selected_items_count">
+        <item quantity="other">%1$d 항목 선택됨</item>
+    </plurals>
     <string name="jin_ru_mu_lu_shi_bai">디렉토리 진입 실패</string>
     <string name="tiao_zhuan_shi_bai">이동 실패</string>
     <string name="shua_xin_shi_bai">새로 고침 실패</string>
     <string name="yi_jing_dao_gen_mu_lu_le">이미 루트 디렉토리에 있습니다</string>
-    <string name="fu_mu_lu_wen_jian_shu_wei_kong">상위 디렉토리의 파일 수가 비어 있습니다. 돌아올 수 없게 되므로 전환을 실행하지 않습니다!</string>
     <string name="wu_quan_fang_wen_shang_ceng_mu_lu">상위 디렉토리에 접근할 권한이 없습니다</string>
     <string name="options">옵션</string>
     <string name="github_home_page">GitHub 홈페이지</string>
@@ -94,7 +98,6 @@
     <string name="dang_qian_zui_gao_ke_she_zhi">현재 최대 설정: %1$d</string>
     <string name="she_zhi_huan_chong_qu_kuai_shu">버퍼 블록 수 설정 (1MB/블록)</string>
     <string name="huan_chong_qu_kuai_shu_bu_neng_wei_kong">버퍼 블록 수는 비워둘 수 없습니다</string>
-    <string name="zui_xiao_ke_she_zhi_16">최소 설정 16</string>
     <string name="connect_to_server">서버에 연결</string>
     <string name="please_enter_the_server_ip">서버 IP를 입력하세요</string>
     <string name="please_enter_the_home_dir">홈 디렉토리를 입력하세요</string>
@@ -104,7 +107,6 @@
     <string name="shizuku_not_running">shizuku가 실행 중이지 않습니다</string>
     <string name="shizuku_not_running_message">ADB/ROOT 모드의 IO 서비스 시작을 지원하려면 shizuku를 실행해야 합니다.</string>
     <string name="open_shizuku">shizuku 열기</string>
-    <string name="install_sui">Sui 설치</string>
     <string name="please_install_shizuku">Shizuku가 설치되지 않았습니다. 먼저 설치하세요</string>
     <string name="connecting">연결 중……</string>
     <string name="starting_io_service">IO 서비스 시작 중……</string>

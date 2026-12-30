@@ -22,6 +22,35 @@ public class ConnectionLayoutTest {
         checkCompactLayout();
     }
 
+    @Test public void transferRowsFitLargeFontsAndLongInterfaceNames() {
+        RuntimeEnvironment.setFontScale(1.3f);
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            float density = activity.getResources().getDisplayMetrics().density;
+            int width = Math.round(248 * density); // a 320 dp device with dialog margins
+            View row = View.inflate(activity, R.layout.item_net_interface_status, null);
+            NetCardIcon.setChannel(row.findViewById(R.id.channel_name), "wlan0 · 192.168.100.100");
+            ((TextView) row.findViewById(R.id.upload_speed)).setText("123.45MB/s");
+            ((TextView) row.findViewById(R.id.download_speed)).setText("234.56MB/s");
+            row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            row.layout(0, 0, width, row.getMeasuredHeight());
+            for (int id : new int[]{R.id.channel_name, R.id.upload_speed, R.id.download_speed}) {
+                TextView text = row.findViewById(id);
+                assertTrue(text.getWidth() > 0 && text.getRight() <= width);
+                assertTrue(text.getLayout().getHeight() <= text.getHeight());
+                for (int line = 0; line < text.getLineCount(); line++)
+                    assertEquals(0, text.getLayout().getEllipsisCount(line));
+            }
+            assertEquals("1 item selected", activity.getResources()
+                    .getQuantityString(R.plurals.selected_items_count, 1, 1));
+            assertEquals("2 items selected", activity.getResources()
+                    .getQuantityString(R.plurals.selected_items_count, 2, 2));
+        } finally {
+            RuntimeEnvironment.setFontScale(1f);
+        }
+    }
+
     @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-xhdpi")
     public void compactChineseLayoutFitsLargeFont() {
         RuntimeEnvironment.setFontScale(1.3f);

@@ -1,6 +1,7 @@
 package top.weixiansen574.hybridfilexfer.jdkcore;
 
 import top.weixiansen574.hybridfilexfer.core.bean.RemoteFile;
+import top.weixiansen574.hybridfilexfer.core.TransferNames;
 
 import java.io.File;
 import java.io.IOException;
@@ -97,22 +98,22 @@ public final class SharedFolder {
     }
 
     /** Publish only after all blocks were written, without replacing an existing PC file. */
-    void publish(String temporary, String path) throws IOException {
-        Path source = check(temporary);
-        Path requested = check(path);
+    static void publish(Path source, Path requested) throws IOException {
         String name = requested.getFileName().toString();
-        int dot = name.lastIndexOf('.');
-        if (dot <= 0) dot = name.length();
         Path candidate = requested;
-        if (requested.equals(root)) throw new AccessDeniedException(path);
         for (int i = 1; ; i++) {
             try {
                 Files.move(source, candidate);
                 return;
             } catch (FileAlreadyExistsException e) {
                 if (i > 9999) throw e;
-                candidate = requested.resolveSibling(name.substring(0, dot) + " (" + i + ")" + name.substring(dot));
+                candidate = requested.resolveSibling(numberedName(name, i));
             }
         }
+    }
+
+    // Reserve room for the complete suffix on Windows, even when its digit count changes.
+    static String numberedName(String name, int number) {
+        return TransferNames.fileName(name, number, File.separatorChar == '\\');
     }
 }

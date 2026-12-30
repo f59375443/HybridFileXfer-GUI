@@ -69,7 +69,7 @@ public class ServerHandshakeTest {
             StartServerCallback callback = new StartServerCallback() {
                 @Override public void onBindFailed(int port) { fail("bind"); }
                 @Override public void onStatedServer() { bound.countDown(); }
-                @Override public void onAccepted(String name) { }
+                @Override public void onAccepted(ServerNetInterface network) { }
                 @Override public void onAcceptFailed(String name) { result = name; }
                 @Override public void onPcOOM() { result = "PC"; }
                 @Override public void onMeOOM(int created, int requested) { result = created + "/" + requested; }
@@ -173,6 +173,32 @@ public class ServerHandshakeTest {
         out.writeUTF("C:\\shared");
         assertTrue(connected.await(3, TimeUnit.SECONDS));
         return data;
+    }
+
+    @Test public void dataChannelEofIsNotADiskError() throws Exception {
+        Socket data = idleSession();
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        TransferFileCallback progress = (TransferFileCallback) Proxy.newProxyInstance(
+                TransferFileCallback.class.getClassLoader(), new Class<?>[]{TransferFileCallback.class},
+                (proxy, method, args) -> { events.add(method.getName()); return null; });
+        FutureTask<Void> receive = background(new FutureTask<>(() -> {
+            server.sendFilesToShelf(Collections.singletonList(new RemoteFile("a", "/share/a", 1, 2, false)),
+                    new Directory("/phone", 0), new Directory("/share", 0), progress);
+            return null;
+        }));
+        assertEquals(ControllerIdentifiers.REQUEST_SEND, in.readShort());
+        assertEquals(1, in.readInt());
+        assertEquals("/share/a", in.readUTF());
+        assertEquals("/phone/", in.readUTF());
+        assertEquals(0, in.readInt());
+        assertEquals("/share/", in.readUTF());
+        data.shutdownOutput();
+        assertFalse(in.readBoolean());
+        assertTrue(in.readUTF().contains("EOFException"));
+        receive.get(5, TimeUnit.SECONDS);
+        assertTrue(events.toString(), events.contains("onIncomplete"));
+        assertFalse(events.toString(), events.contains("onWriteFileError"));
+        assertFalse(events.toString(), events.contains("onComplete"));
     }
 
     @Test public void closingIdleControlReleasesDataSocketAndWakesPhone() throws Exception {

@@ -124,8 +124,8 @@ public class TransferActivity extends AppCompatActivity {
         if (!ready(target)) return;
         // The confirmation and the actual transfer must use the same directory.
         Directory destination = target.getCurrentDirectory();
-        String message = getString(upload ? R.string.chuan_shu_dao_dian_nao_mu_lu
-                : R.string.chuan_shu_dao_shou_ji_mu_lu, files.size(), destination.path);
+        String message = getResources().getQuantityString(upload ? R.plurals.chuan_shu_dao_dian_nao_mu_lu
+                : R.plurals.chuan_shu_dao_shou_ji_mu_lu, files.size(), files.size(), destination.path);
         if (!upload) message += "\n" + getString(R.string.receive_numbered);
         transferConfirmation = new AlertDialog.Builder(this)
                 .setTitle(R.string.que_ren_chuan_shu)
@@ -272,6 +272,7 @@ public class TransferActivity extends AppCompatActivity {
         } else if (id == R.id.jump) {
             View dialogView = View.inflate(context, R.layout.edit_text, null);
             EditText editText = dialogView.findViewById(R.id.edit_text);
+            editText.setHint(R.string.qing_shu_ru_lu_jing);
             editText.setText(isLeftFocus ? leftRVAdapter.getCurrentDir() : rightRVAdapter.getCurrentDir());
             String title = isLeftFocus
                     ? context.getString(R.string.jump_path_mobile)
@@ -470,6 +471,7 @@ public class TransferActivity extends AppCompatActivity {
         @Override
         public void onIncomplete() {
             if (!active()) return;
+            transferDialog.setTitle(context.getString(R.string.disconnection));
             Toast.makeText(context, R.string.chuan_shu_shi_fa_sheng_yi_chang, Toast.LENGTH_LONG).show();
             transferDialog.setCloseBtnEnable(true);
             transferDialog.setButton(context.getString(R.string.exit), v -> context.finish());

@@ -12,6 +12,10 @@
         <item name="colorPrimary">@color/primary_material_dark</item>
         <!--<item name="colorControlNormal">@color/white</item>-->
     </style>
+    <style name="SelectionToolbar" parent="Widget.AppCompat.Toolbar">
+        <item name="android:background">@color/primary</item>
+        <item name="titleTextColor">@color/white</item>
+    </style>
     <style name="ActionBar" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="colorControlNormal">@color/white</item>
     </style>

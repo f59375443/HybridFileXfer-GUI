@@ -3,6 +3,7 @@ package top.weixiansen574.hybridfilexfer.gui;
 import top.weixiansen574.hybridfilexfer.Adb;
 import top.weixiansen574.hybridfilexfer.AdbTest;
 import top.weixiansen574.hybridfilexfer.core.Utils;
+import top.weixiansen574.hybridfilexfer.core.bean.Directory;
 import top.weixiansen574.hybridfilexfer.jdkcore.SharedFolder;
 import top.weixiansen574.nio.DataByteChannel;
 import java.nio.ByteBuffer;
@@ -22,6 +23,7 @@ public final class DesktopTest {
         AdbTest.verify();
         devicesAndSettings(output);
         sharedDirectory(output);
+        relativePaths(output);
         partialWrites();
         System.out.println("ADB, IP, saved preferences, short writes and speed tests passed");
         ProtocolTest.run(output);
@@ -81,6 +83,25 @@ public final class DesktopTest {
             throw new AssertionError("Directory link was accepted as the share");
         } catch (IOException expected) { }
         System.out.println("Drive root and directory link excluded");
+    }
+
+    private static void relativePaths(Path output) {
+        Directory destination = new Directory("/phone", Directory.FILE_SYSTEM_UNIX);
+        Path root = output.resolve("MyShare");
+        Path file = root.resolve("资料/Report.txt");
+        if (Directory.getCurrentFileSystem() == Directory.FILE_SYSTEM_WINDOWS) {
+            String original = root.toString();
+            for (String jump : new String[]{original, original.toLowerCase(java.util.Locale.ROOT),
+                    original.replace('\\', '/'), original + "\\\\", original.replace("\\MyShare", "\\\\MyShare")}) {
+                Directory current = new Directory(jump, Directory.FILE_SYSTEM_WINDOWS);
+                assert current.generateTransferPath(file.toString(), destination).equals("/phone/资料/Report.txt");
+            }
+        }
+        Directory current = new Directory(root.toString(), Directory.getCurrentFileSystem());
+        try {
+            current.generateTransferPath(root.resolveSibling("MyShare-other/file").toString(), destination);
+            throw new AssertionError("A sibling path was sent as a relative path");
+        } catch (IllegalArgumentException expected) { }
     }
 
     private static void partialWrites() throws IOException {

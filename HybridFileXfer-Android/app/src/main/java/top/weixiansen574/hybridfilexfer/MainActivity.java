@@ -247,14 +247,14 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 startServerBtn.setEnabled(true);
                 Toast.makeText(context, R.string.fu_wu_yi_qi_dong, Toast.LENGTH_SHORT).show();
                 for (ServerNetInterface selectedInterface : selected) {
-                    netCardsAdapter.changeItemState(selectedInterface.name, getString(R.string.deng_dai_lian_jie));
+                    netCardsAdapter.changeItemState(selectedInterface, getString(R.string.deng_dai_lian_jie));
                 }
             }
 
             @Override
-            public void onAccepted(String name) {
+            public void onAccepted(ServerNetInterface network) {
                 if (server != current) return;
-                netCardsAdapter.changeItemState(name, getString(R.string.yi_lian_jie));
+                netCardsAdapter.changeItemState(network, getString(R.string.yi_lian_jie));
             }
 
             @Override
@@ -500,7 +500,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     return;
                 }
             }
-            config.setConnectServerControllerIp(ip);
             config.setClientIOMode(mode);
             Intent intent = new Intent(context, ClientActivity.class);
             intent.putExtra("io_mode", spinner.getSelectedItemPosition());
@@ -522,7 +521,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 return true;
             }
         }
-        System.out.println("Shizuku UID:" + Shizuku.getUid());
         if (mode == 1) {
             if (Shizuku.getUid() != 0) {
                 new AlertDialog.Builder(context)

@@ -6,11 +6,9 @@ import android.content.DialogInterface;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.Button;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.core.content.ContextCompat;
 
 import java.util.HashMap;
 import java.util.List;
@@ -45,8 +43,7 @@ public class TransferDialog {
                 itemView.findViewById(R.id.upload_speed).setVisibility(View.GONE);
             }
             Holder holder = new Holder(itemView);
-            holder.channelName.setText(channelName);
-            holder.channelIcon.setImageDrawable(ContextCompat.getDrawable(context, NetCardIcon.matchIdForIName(channelName)));
+            NetCardIcon.setChannel(holder.channelName, channelName);
             holderMap.put(channelName, holder);
             linearLayout.addView(itemView);
         }
@@ -147,12 +144,10 @@ public class TransferDialog {
 
     private static class Holder {
         final View itemView;
-        ImageView channelIcon;
         TextView channelName, uploadSpeed, downloadSpeed, transferEvent;
 
         public Holder(View itemView) {
             this.itemView = itemView;
-            channelIcon = itemView.findViewById(R.id.channel_icon);
             channelName = itemView.findViewById(R.id.channel_name);
             uploadSpeed = itemView.findViewById(R.id.upload_speed);
             downloadSpeed = itemView.findViewById(R.id.download_speed);

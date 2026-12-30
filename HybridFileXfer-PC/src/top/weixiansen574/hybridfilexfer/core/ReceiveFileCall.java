@@ -80,8 +80,7 @@ public class ReceiveFileCall implements Callable<Void> {
                                 System.currentTimeMillis() - startTime);
                         return null;
                     case TransferIdentifiers.END_OF_INTERRUPTED:
-                        //System.out.println("传输通道：" + iName + " 已中断，因其他通道断开");
-                        writeFileCall.cancel();
+                        writeFileCall.failChannel(new IOException("Peer interrupted the transfer"));
                         callback.onChannelError(iName,
                                 TransferFileCallback.ERROR_TYPE_INTERRUPT,null);
                         return null;

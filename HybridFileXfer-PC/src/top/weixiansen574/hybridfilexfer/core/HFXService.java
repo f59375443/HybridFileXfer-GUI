@@ -18,6 +18,8 @@ import top.weixiansen574.nio.DataByteChannel;
 public abstract class HFXService {
     public static final String CLIENT_HEADER = "HFXC";
     public static final int VERSION_CODE = 300;
+    // Protocol 300 already carries a UTF error message on failure. Keep the same framing.
+    private static final String CHANNEL_ERROR = "Transfer channel interrupted: ";
     protected final LinkedBlockingDeque<ByteBuffer> buffers = new LinkedBlockingDeque<>();
     protected DataByteChannel ctChannel;
     protected List<TransferConnection> connections;
@@ -55,8 +57,12 @@ public abstract class HFXService {
 
         if (!complete) {
             String errMsg = ctChannel.readUTF();
-            callback.onWriteFileError(errMsg);
-            readFileCall.shutdownByWriteError();
+            // Older peers sent a bare EOFException on a dropped data socket.
+            boolean interrupted = errMsg.startsWith(CHANNEL_ERROR) || errMsg.equals("java.io.EOFException")
+                    || errMsg.startsWith("java.net.SocketException:");
+            if (interrupted) callback.onIncomplete();
+            else callback.onWriteFileError(errMsg);
+            readFileCall.shutdownByRemoteError(interrupted);
             readFileTask.cancel(true);
             return false;
         }
@@ -111,10 +117,12 @@ public abstract class HFXService {
         } catch (ExecutionException e) {
             monitor.cancel();
             Throwable cause = e.getCause();
+            boolean interrupted = writeFileCall.isChannelFailure(cause);
+            if (interrupted) callback.onIncomplete();
             ctChannel.writeBoolean(false);
             String ex = cause != null ? cause.toString() : e.toString();
-            ctChannel.writeUTF(ex);
-            callback.onWriteFileError(ex);
+            ctChannel.writeUTF(interrupted ? CHANNEL_ERROR + ex : ex);
+            if (!interrupted) callback.onWriteFileError(ex);
             return false;
         }
 

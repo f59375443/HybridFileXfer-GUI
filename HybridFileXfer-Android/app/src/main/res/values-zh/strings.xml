@@ -11,15 +11,17 @@
     <string name="deng_dai_lian_jie">等待连接</string>
     <string name="service_start_failed">启动服务失败，端口：%1$d 被占用</string>
     <string name="yi_lian_jie">已连接</string>
-    <string name="lian_jie_shi_bai">连接失败</string>
     <string name="fu_wu_yi_guan_bi">服务已关闭</string>
-    <string name="fu_wu_yi_ting_zhi">服务已停止</string>
     <string name="qi_dong_fu_wu_qi_bing_deng_dai_lian_jie">启动服务器并等待连接</string>
     <string name="ting_zhi_fu_wu">停止服务</string>
     <string name="fu_wu_wei_yun_xing">服务未运行</string>
     <string name="que_ren_chuan_shu">确认传输</string>
-    <string name="chuan_shu_dao_dian_nao_mu_lu">是否将选中的 %1$d 个文件传输到对方目录：\n%2$s</string>
-    <string name="chuan_shu_dao_shou_ji_mu_lu">是否将选中的 %1$d 个文件传输到手机目录：\n%2$s</string>
+    <plurals name="chuan_shu_dao_dian_nao_mu_lu">
+        <item quantity="other">是否将选中的 %1$d 个文件传输到对方目录：\n%2$s</item>
+    </plurals>
+    <plurals name="chuan_shu_dao_shou_ji_mu_lu">
+        <item quantity="other">是否将选中的 %1$d 个文件传输到手机目录：\n%2$s</item>
+    </plurals>
     <string name="close">关闭</string>
     <string name="ben_di_wen_jian_jia_shu_qian">本地文件夹书签</string>
     <string name="dian_nao_wen_jian_jia_shu_qian">对方文件夹书签</string>
@@ -37,7 +39,6 @@
     <string name="shu_qian_yi_cun_zai">书签已存在</string>
     <string name="chuan_shu_shi_fa_sheng_yi_chang">传输时发生异常，请返回重连！</string>
     <string name="exit">退出</string>
-    <string name="conn">连接</string>
     <string name="mode_">模式:</string>
     <string name="refresh">刷新</string>
     <string name="start_service_and_wait_onnect">启动服务器并等待连接</string>
@@ -47,19 +48,22 @@
     <string name="dian_nao_zhi_ding_wang_ka_ip">对方指定网卡IP：</string>
     <string name="you_xi_tong_mo_ren_fen_pei">由系统默认分配</string>
     <string name="dang_qian_wu_ren_wu">当前无任务</string>
-    <string name="que_ren_shan_chu_">确认删除这 %1$d 个文件吗？\n</string>
+    <plurals name="que_ren_shan_chu_">
+        <item quantity="other">确认删除这 %1$d 个文件吗？\n</item>
+    </plurals>
     <string name="que_ren_shan_chu">确认删除</string>
     <string name="shan_chu_wen_jian_shi_bai">删除文件失败</string>
     <string name="shan_chu_zhong__">删除中……</string>
     <string name="delete_failed_message">第%1$d个文件：\n%2$s\n删除失败！</string>
     <string name="file_delete_success">文件删除成功！</string>
     <string name="qing_xian_qu_xiao_xuan_ze">请先取消选择！</string>
-    <string name="selected_items_count">已选择 %1$d 项</string>
+    <plurals name="selected_items_count">
+        <item quantity="other">已选择 %1$d 项</item>
+    </plurals>
     <string name="jin_ru_mu_lu_shi_bai">进入目录失败</string>
     <string name="tiao_zhuan_shi_bai">跳转失败</string>
     <string name="shua_xin_shi_bai">刷新失败</string>
     <string name="yi_jing_dao_gen_mu_lu_le">已经到根目录了</string>
-    <string name="fu_mu_lu_wen_jian_shu_wei_kong">父目录文件数为空，为避免回不来不执行切换！</string>
     <string name="wu_quan_fang_wen_shang_ceng_mu_lu">无权访问上层目录</string>
     <string name="options">选项</string>
     <string name="github_home_page">GitHub主页</string>
@@ -94,7 +98,6 @@
     <string name="dang_qian_zui_gao_ke_she_zhi">当前最高可设置：%1$d</string>
     <string name="she_zhi_huan_chong_qu_kuai_shu">设置缓冲区块数（1MB每块）</string>
     <string name="huan_chong_qu_kuai_shu_bu_neng_wei_kong">缓冲区块数不能为空</string>
-    <string name="zui_xiao_ke_she_zhi_16">最小可设置 16</string>
     <string name="connect_to_server">连接至服务端</string>
     <string name="please_enter_the_server_ip">请输入服务端IP</string>
     <string name="please_enter_the_home_dir">请输入主路径</string>
@@ -104,7 +107,6 @@
     <string name="shizuku_not_running">未检测到shizuku运行</string>
     <string name="shizuku_not_running_message">需要启动shizuku以支持ADB/ROOT模式的IO服务启动</string>
     <string name="open_shizuku">打开shizuku</string>
-    <string name="install_sui">安装Sui</string>
     <string name="please_install_shizuku">未安装Shizuku，请先安装</string>
     <string name="connecting">连接中……</string>
     <string name="starting_io_service">启动IO服务中……</string>

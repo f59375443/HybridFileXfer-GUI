@@ -36,6 +36,11 @@ public class DroidWriteFileCall extends WriteFileCall {
     }
 
     @Override
+    protected boolean directoryExists(String path) throws Exception {
+        return ioService.fileExists(path);
+    }
+
+    @Override
     protected void tryMkdirs(String path) throws Exception {
         String error = ioService.tryMkdirs(root, path);
         if (error != null) throw new IOException(error);

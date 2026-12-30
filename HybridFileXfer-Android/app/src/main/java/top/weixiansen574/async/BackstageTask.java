@@ -42,7 +42,7 @@ public abstract class BackstageTask<T extends BackstageTask.BaseEventHandler> im
             TaskManger.postOnUiThread(uiHandler::onComplete);
             isComplete = true;
         } catch (Throwable e) {
-            e.printStackTrace();
+            // File service exceptions may contain private paths. Report to the UI only.
             onError(e);
             TaskManger.postOnUiThread(() -> uiHandler.onError(e));
         }

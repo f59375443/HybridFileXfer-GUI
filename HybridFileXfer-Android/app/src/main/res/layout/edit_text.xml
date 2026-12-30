@@ -6,6 +6,9 @@
     android:orientation="horizontal">
     <EditText
         android:id="@+id/edit_text"
+        android:inputType="textNoSuggestions"
+        android:importantForAutofill="no"
+        android:hint="@string/qing_shu_ru_wen_jian_ming"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginLeft="25dp"

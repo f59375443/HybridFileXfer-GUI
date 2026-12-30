@@ -107,12 +107,13 @@ public class NetCardsAdapter extends RecyclerView.Adapter<NetCardsAdapter.ViewHo
         return netInterfaceList.size();
     }
 
-    public void changeItemState(String name, String state) {
+    public void changeItemState(ServerNetInterface network, String state) {
         for (int i = 0; i < netInterfaceList.size(); i++) {
             ItemServerNetInterface item = netInterfaceList.get(i);
-            if (item.name.equals(name)) {
+            if (item.enable && item.name.equals(network.name) && item.address.equals(network.address)) {
                 item.state = state;
                 notifyItemChanged(i);
+                return;
             }
         }
     }

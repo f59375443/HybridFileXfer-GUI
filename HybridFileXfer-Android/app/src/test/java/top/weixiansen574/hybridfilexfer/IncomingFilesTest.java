@@ -42,6 +42,63 @@ public class IncomingFilesTest {
         assertArrayEquals(new byte[]{1, 2}, Files.readAllBytes(original.toPath()));
     }
 
+    @Test public void longDuplicatePreservesExtensionAndWholeUtf8Characters() throws Exception {
+        File root = folder.newFolder("long-duplicate");
+        IncomingFiles files = new IncomingFiles(root.getPath());
+        String prefix = String.join("", java.util.Collections.nCopies(82, "文"));
+        File original = new File(root, prefix + "📁.txt"); // 254 UTF-8 bytes
+        Files.write(original.toPath(), new byte[]{8});
+        for (int n = 1; n <= 10; n++) {
+            File part = files.prepare(original.getPath());
+            Files.write(part.toPath(), new byte[]{(byte) n});
+            File published = files.finish(part.getPath(), original.getPath());
+            assertEquals(prefix + " (" + n + ").txt", published.getName());
+            assertTrue(published.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 255);
+            assertArrayEquals(new byte[]{(byte) n}, Files.readAllBytes(published.toPath()));
+        }
+        assertArrayEquals(new byte[]{8}, Files.readAllBytes(original.toPath()));
+    }
+
+    @Test public void firstAndRepeatedLongNamesKeepCodePointsAndExtension() throws Exception {
+        String prefix = String.join("", java.util.Collections.nCopies(82, "文"));
+        for (String end : new String[]{"📁", "a📁", "ab📁", String.join("", java.util.Collections.nCopies(18, "文"))}) {
+            String name = prefix + end + ".txt"; // 254, 255, 256 or 304 UTF-8 bytes
+            File root = folder.newFolder();
+            IncomingFiles files = new IncomingFiles(root.getPath());
+            String path = new File(root, name).getPath();
+            File first = files.finish(files.prepare(path).getPath(), path);
+            File second = files.finish(files.prepare(path).getPath(), path);
+            assertEquals(name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 255
+                    ? name : prefix + (end.equals("ab📁") ? "ab" : "文") + ".txt", first.getName());
+            assertTrue(first.isFile() && second.isFile());
+            assertTrue(second.getName().endsWith(" (1).txt"));
+            for (File file : new File[]{first, second}) {
+                byte[] bytes = file.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(bytes.length <= 255);
+                assertEquals(file.getName(), new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+    }
+
+    @Test public void directoryTimeWaitsForChildrenAndSkipsExistingDirectories() throws Exception {
+        File root = folder.newFolder();
+        File old = new File(root, "old");
+        File fresh = new File(root, "fresh");
+        long time = 1700000000000L;
+        assertTrue(old.mkdir());
+        assertTrue(old.setLastModified(time - 60000));
+        DroidWriteFileCall call = new DroidWriteFileCall(new LinkedBlockingDeque<>(), 1,
+                new IOServiceImpl(), root.getPath());
+        call.putBlock(block(new File(fresh, "first"), 1, 0, 1, new byte[]{7}), 0);
+        call.putBlock(new FileBlock(false, 0, fresh.getPath(), time, 0, 0, null), 0);
+        call.putBlock(block(new File(fresh, "last"), 2, 0, 1, new byte[]{8}), 0);
+        call.putBlock(new FileBlock(false, 3, old.getPath(), time, 0, 0, null), 0);
+        call.finishChannel(0);
+        call.call();
+        assertEquals(time, fresh.lastModified());
+        assertEquals(time - 60000, old.lastModified());
+    }
+
     @Test public void incompleteFilesStayPrivateToTheirTemporaryName() throws Exception {
         File root = folder.newFolder("receive");
         IncomingFiles files = new IncomingFiles(root.getPath());

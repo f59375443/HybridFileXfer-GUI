@@ -36,15 +36,7 @@ public abstract class ReadFileCall implements Callable<Void> {
     @Override
     public Void call() throws Exception {
         try {
-            for (RemoteFile file : files) {
-                if (!fileExists(file.getPath())) {
-                    throw new FileNotFoundException("文件已移走或无法读取：" + file.getPath());
-                }
-                readToDeque(file);
-                if (file.isDirectory()) {
-                    listFilesAndRead(file);
-                }
-            }
+            readSelection(files, localDir, remoteDir, true);
             for (int i = 0; i < operateThreadCount; i++) {
                 deque.add(END_POINT);
             }
@@ -58,26 +50,29 @@ public abstract class ReadFileCall implements Callable<Void> {
         return null;
     }
 
-    private void listFilesAndRead(RemoteFile folder) throws Exception {
-        List<RemoteFile> files = listFiles(folder.getPath());
-        if (files == null) throw new IOException("无法列出文件夹：" + folder.getPath());
-        for (RemoteFile file : files) {
-            readToDeque(file);
-            if (file.isDirectory()) {
-                listFilesAndRead(file); // 递归遍历子文件夹
+    private void readSelection(List<RemoteFile> entries, Directory source, Directory dest,
+                               boolean selected) throws Exception {
+        TransferNames names = new TransferNames(dest);
+        for (RemoteFile file : entries) {
+            if (selected && !fileExists(file.getPath())) {
+                throw new FileNotFoundException("文件已移走或无法读取：" + file.getPath());
             }
+            String target = names.reserve(source.generateTransferPath(file.getPath(), dest), file.isDirectory());
+            fileIndex++;
+            if (!file.isDirectory()) {
+                readToDeque(file, target);
+                continue;
+            }
+            deque.add(new FileBlock(false, fileIndex, target, file.lastModified(), 0, 0, null));
+            List<RemoteFile> children = listFiles(file.getPath());
+            if (children == null) throw new IOException("无法列出文件夹：" + file.getPath());
+            // Descendants must follow the actual, possibly numbered directory.
+            readSelection(children, new Directory(file.getPath(), source.fileSystem),
+                    new Directory(target, dest.fileSystem), false);
         }
     }
 
-    private void readToDeque(RemoteFile file) throws Exception {
-        fileIndex++;
-        if (file.isDirectory()) {
-            deque.add(new FileBlock(false,
-                    fileIndex, localDir.generateTransferPath(file.getPath(), remoteDir),
-                    file.lastModified(), 0, 0, null));
-            return;
-        }
-        String target = localDir.generateTransferPath(file.getPath(), remoteDir);
+    private void readToDeque(RemoteFile file, String target) throws Exception {
         FileChannel channel = openFile(file.getPath());
         try {
             long length = channel.size();
@@ -113,10 +108,9 @@ public abstract class ReadFileCall implements Callable<Void> {
         return deque.take();
     }
 
-    //当对方写入时发生错误时
-    public void shutdownByWriteError() {
+    public void shutdownByRemoteError(boolean interrupted) {
         for (int i = 0; i < operateThreadCount; i++) {
-            deque.addFirst(WRITE_ERROR);
+            deque.addFirst(interrupted ? INTERRUPT : WRITE_ERROR);
         }
     }
 

@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -106,7 +107,8 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
             callback.onConnectingTransferChannel(name, inetAddress, bindAddress);
             try {
                 socketChannel = open(transferAddress(name, inetAddress), bindAddress);
-                connections.add(new TransferConnection(name, new DataByteChannel(socketChannel)));
+                String label = TransferConnection.label(Arrays.asList(names), name, inetAddress);
+                connections.add(new TransferConnection(label, new DataByteChannel(socketChannel)));
                 if (closed) throw new IOException("Session closed");
             } catch (IOException e) {
                 callback.onConnectTransferChannelFailed(name,inetAddress, e);

@@ -1,7 +1,6 @@
 package top.weixiansen574.hybridfilexfer;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -16,7 +15,6 @@ import android.os.IBinder;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -119,6 +117,7 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
             @Override
             public void onConnectSuccess(List<String> channelNames) {
                 if (isFinishing() || isDestroyed()) return;
+                Config.getInstance(context).setConnectServerControllerIp(controllerIp);
                 txvState.setText(R.string.waiting_for_tasks);
                 Toast.makeText(context, R.string.connection_successful, Toast.LENGTH_SHORT).show();
                 progressDialog.dismiss();
@@ -126,8 +125,7 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
                 for (String channelName : channelNames) {
                     View itemView = inflater.inflate(R.layout.item_net_interface_status, lConnections, false);
                     Holder holder = new Holder(itemView);
-                    holder.channelName.setText(channelName);
-                    holder.channelIcon.setImageDrawable(ContextCompat.getDrawable(context, NetCardIcon.matchIdForIName(channelName)));
+                    NetCardIcon.setChannel(holder.channelName, channelName);
                     lConnections.addView(itemView);
                     holderMap.put(channelName, holder);
                 }
@@ -295,8 +293,8 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
                     holder.downloadSpeed.setText(Utils.formatSpeed(0));
                     holder.uploadSpeed.setText(Utils.formatSpeed(0));
                 }
-                txvUploadSpeed.setText("0B/s");
-                txvDownloadSpeed.setText("0B/s");
+                txvUploadSpeed.setText(R.string.zero_speed);
+                txvDownloadSpeed.setText(R.string.zero_speed);
             }
 
             @Override
@@ -349,12 +347,10 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
 
     private static class Holder {
         final View itemView;
-        ImageView channelIcon;
         TextView channelName, uploadSpeed, downloadSpeed, transferEvent;
 
         public Holder(View itemView) {
             this.itemView = itemView;
-            channelIcon = itemView.findViewById(R.id.channel_icon);
             channelName = itemView.findViewById(R.id.channel_name);
             uploadSpeed = itemView.findViewById(R.id.upload_speed);
             downloadSpeed = itemView.findViewById(R.id.download_speed);

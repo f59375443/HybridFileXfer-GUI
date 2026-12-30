@@ -3,6 +3,8 @@ package top.weixiansen574.hybridfilexfer.core.bean;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -109,26 +111,20 @@ public class Directory {
         String localSep = (this.fileSystem == FILE_SYSTEM_UNIX) ? "/" : "\\";
         String remoteSep = (remote.fileSystem == FILE_SYSTEM_UNIX) ? "/" : "\\";
 
-        // 规范化输入文件路径（注意：Linux允许 "\" 为普通字符，不替换）
-        String normalizedFile;
-        if (this.fileSystem == FILE_SYSTEM_UNIX) {
-            normalizedFile = file;
-        } else {
-            normalizedFile = file.replace("/", localSep);
-        }
-
-        // 计算相对于本地目录的相对路径
-        String localFolder = this.path; // 已经规范化且以localSep结尾
+        // Use the same native path rules as the directory listing, including Windows
+        // drive case and repeated separators. Never send an absolute path on mismatch.
         String relativePath;
-        if (normalizedFile.startsWith(localFolder)) {
-            relativePath = normalizedFile.substring(localFolder.length());
+        if (fileSystem == FILE_SYSTEM_WINDOWS && "/".equals(path)) {
+            // Only the unrestricted command line client offers the virtual drive list.
+            relativePath = file.replace('/', '\\');
         } else {
-            // 如果 file 不以本地目录开头，则去掉前导分隔符（如果有）
-            if (normalizedFile.startsWith(localSep)) {
-                relativePath = normalizedFile.substring(1);
-            } else {
-                relativePath = normalizedFile;
+            Path base = Paths.get(path);
+            Path source = Paths.get(file);
+            if (!base.isAbsolute() || !source.startsWith(base) || source.equals(base)
+                    || !base.equals(base.normalize()) || !source.equals(source.normalize())) {
+                throw new IllegalArgumentException("文件不在当前来源目录内，请刷新目录后重试。");
             }
+            relativePath = base.relativize(source).toString();
         }
 
         // 将相对路径按本地分隔符拆分成各个段（注意Linux下只用 "/" 拆分）

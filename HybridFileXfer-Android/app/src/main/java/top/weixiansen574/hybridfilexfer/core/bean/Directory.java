@@ -21,6 +21,12 @@ public class Directory {
         this.path = normalizePath(path);
     }
 
+    // A typed path and File.getPath() from the listing can differ in slash runs.
+    // A backslash is a filename character on Android, not a path separator.
+    private static String normalizeUnixSeparators(String path) {
+        return path.contains("//") ? path.replaceAll("/{2,}", "/") : path;
+    }
+
     // 规范化路径：保证使用统一分隔符，并确保非根目录路径以分隔符结尾
     private String normalizePath(String path) {
         if (path == null || path.isEmpty()) return "/";
@@ -28,9 +34,10 @@ public class Directory {
         // 判断当前系统使用的路径分隔符
         String separator = (fileSystem == FILE_SYSTEM_UNIX) ? "/" : "\\";
 
-        // 只有当分隔符不等时才做替换
         if (fileSystem == FILE_SYSTEM_WINDOWS) {
             path = path.replace("/", separator);  // 将所有“/”替换为Windows分隔符
+        } else {
+            path = normalizeUnixSeparators(path);
         }
 
         // 对于Windows盘符，如果路径形如 "C:" 则补上分隔符
@@ -112,7 +119,7 @@ public class Directory {
         // 规范化输入文件路径（注意：Linux允许 "\" 为普通字符，不替换）
         String normalizedFile;
         if (this.fileSystem == FILE_SYSTEM_UNIX) {
-            normalizedFile = file;
+            normalizedFile = normalizeUnixSeparators(file);
         } else {
             normalizedFile = file.replace("/", localSep);
         }
@@ -120,15 +127,11 @@ public class Directory {
         // 计算相对于本地目录的相对路径
         String localFolder = this.path; // 已经规范化且以localSep结尾
         String relativePath;
-        if (normalizedFile.startsWith(localFolder)) {
+        if (normalizedFile.startsWith(localFolder) && normalizedFile.length() > localFolder.length()) {
             relativePath = normalizedFile.substring(localFolder.length());
         } else {
-            // 如果 file 不以本地目录开头，则去掉前导分隔符（如果有）
-            if (normalizedFile.startsWith(localSep)) {
-                relativePath = normalizedFile.substring(1);
-            } else {
-                relativePath = normalizedFile;
-            }
+            // Never disclose the absolute source path as a fallback.
+            throw new IllegalArgumentException("文件不在当前来源目录内，请刷新目录后重试。");
         }
 
         // 将相对路径按本地分隔符拆分成各个段（注意Linux下只用 "/" 拆分）
@@ -137,6 +140,9 @@ public class Directory {
         // 对每个段替换非法字符：\ : * ? " < > |
         for (String seg : segments) {
             if (seg.isEmpty()) continue;
+            if (".".equals(seg) || "..".equals(seg)) {
+                throw new IllegalArgumentException("文件不在当前来源目录内，请刷新目录后重试。");
+            }
             String sanitized = seg.replaceAll("[\\\\:*?\"<>|]", "_");
             sanitizedSegments.add(sanitized);
         }

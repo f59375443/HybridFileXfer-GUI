@@ -167,7 +167,9 @@ public class HFXServer extends HFXService {
     private boolean acceptTracks(ServerSocketChannel listener, List<ServerNetInterface> interfaces,
                                  StartServerCallback callback) throws IOException {
         ctChannel.writeInt(interfaces.size());
+        List<String> names = new ArrayList<>(interfaces.size());
         for (ServerNetInterface item : interfaces) {
+            names.add(item.name);
             byte[] address = item.address.getAddress();
             ctChannel.writeUTF(item.name);
             ctChannel.writeByte(address.length);
@@ -181,10 +183,11 @@ public class HFXServer extends HFXService {
             }
         }
         for (ServerNetInterface item : interfaces) {
+            String label = TransferConnection.label(names, item.name, item.address);
             boolean accepted = ctChannel.readBoolean();
             String name = ctChannel.readUTF();
             if (!accepted || !item.name.equals(name)) {
-                callback.onAcceptFailed(item.name);
+                callback.onAcceptFailed(label);
                 try { ctChannel.writeBoolean(false); } catch (IOException ignored) { }
                 return false;
             }
@@ -194,10 +197,10 @@ public class HFXServer extends HFXService {
                     data.close();
                     throw new ClosedChannelException();
                 }
-                connections.add(new TransferConnection(name, data));
+                connections.add(new TransferConnection(label, data));
             }
             ctChannel.writeBoolean(true);
-            callback.onAccepted(name);
+            callback.onAccepted(item);
         }
         return true;
     }

@@ -59,7 +59,7 @@ public class DesktopInteropTest {
         assumeTrue("Set HFX_PC_JAR to the built desktop JAR", jar != null);
         assertTrue(new File(jar).isFile());
         File phone = folder.newFolder("phone");
-        File pc = folder.newFolder("电脑");
+        File pc = folder.newFolder("PC-电脑");
         byte[] content = new byte[3 * FileBlock.BLOCK_SIZE + 27];
         new Random(5740).nextBytes(content);
         Files.write(new File(pc, "中文.dat").toPath(), content);
@@ -135,12 +135,22 @@ public class DesktopInteropTest {
                     assertTrue(new File(pc, "empty (1)").isFile());
                     assertArrayEquals(new byte[]{1, 2, 3},
                             Files.readAllBytes(new File(child, "测试 (1).txt").toPath()));
+                    if (server.getRemoteFileSystem() == Directory.FILE_SYSTEM_WINDOWS) {
+                        String jump = pc.getCanonicalPath().replace("PC-电脑", "pc-电脑") + "\\\\";
+                        List<RemoteFile> entries = server.listClientFiles(jump);
+                        assertNotNull(entries);
+                        RemoteFile empty = entries.stream().filter(f -> f.getName().equals("empty")).findFirst().get();
+                        server.sendFilesToShelf(Collections.singletonList(empty), dest,
+                                new Directory(jump, server.getRemoteFileSystem()), progress);
+                        assertTrue(new File(phone, "empty (1)").isFile());
+                    }
                     return null;
                 });
                 transfers.get(20, TimeUnit.SECONDS);
                 server.disconnect();
                 desktopTask.get(5, TimeUnit.SECONDS);
-                assertEquals(events.toString(), 4, Collections.frequency(events, "onComplete"));
+                assertEquals(events.toString(), server.getRemoteFileSystem() == Directory.FILE_SYSTEM_WINDOWS ? 6 : 4,
+                        Collections.frequency(events, "onComplete"));
                 assertFalse(events.toString(), events.contains("onIncomplete"));
                 assertTrue(pool.live.isEmpty());
             }

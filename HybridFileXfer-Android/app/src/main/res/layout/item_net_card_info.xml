@@ -71,7 +71,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:labelFor="@id/edit_client_bind_ip"
             android:text="@string/dian_nao_zhi_ding_wang_ka_ip"
             android:textColor="@color/fond"
             android:textSize="14sp" />

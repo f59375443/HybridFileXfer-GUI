@@ -12,15 +12,17 @@
     <string name="deng_dai_lian_jie">接続を待っています</string>
     <string name="service_start_failed">サービスの開始に失敗しました。ポート：%1$d が使用中です</string>
     <string name="yi_lian_jie">接続済み</string>
-    <string name="lian_jie_shi_bai">接続に失敗しました</string>
     <string name="fu_wu_yi_guan_bi">サービスが閉じられました</string>
-    <string name="fu_wu_yi_ting_zhi">サービスが停止しました</string>
     <string name="qi_dong_fu_wu_qi_bing_deng_dai_lian_jie">サーバーを起動して接続を待っています</string>
     <string name="ting_zhi_fu_wu">サービスを停止する</string>
     <string name="fu_wu_wei_yun_xing">サービスが実行されていません</string>
     <string name="que_ren_chuan_shu">転送を確認</string>
-    <string name="chuan_shu_dao_dian_nao_mu_lu">選択された %1$d 個のファイルを相手のディレクトリに転送しますか？\n%2$s</string>
-    <string name="chuan_shu_dao_shou_ji_mu_lu">選択された %1$d 個のファイルを携帯電話のディレクトリに転送しますか？\n%2$s</string>
+    <plurals name="chuan_shu_dao_dian_nao_mu_lu">
+        <item quantity="other">選択された %1$d 個のファイルを相手のディレクトリに転送しますか？\n%2$s</item>
+    </plurals>
+    <plurals name="chuan_shu_dao_shou_ji_mu_lu">
+        <item quantity="other">選択された %1$d 個のファイルを携帯電話のディレクトリに転送しますか？\n%2$s</item>
+    </plurals>
     <string name="close">閉じる</string>
     <string name="ben_di_wen_jian_jia_shu_qian">ローカルフォルダブックマーク</string>
     <string name="dian_nao_wen_jian_jia_shu_qian">相手のフォルダブックマーク</string>
@@ -38,7 +40,6 @@
     <string name="shu_qian_yi_cun_zai">ブックマークは既に存在します</string>
     <string name="chuan_shu_shi_fa_sheng_yi_chang">転送中にエラーが発生しました。再接続してください！</string>
     <string name="exit">終了</string>
-    <string name="conn">接続</string>
     <string name="mode_">モード:</string>
     <string name="refresh">更新</string>
     <string name="start_service_and_wait_onnect">サーバーを起動して接続を待っています</string>
@@ -48,19 +49,22 @@
     <string name="dian_nao_zhi_ding_wang_ka_ip">相手が指定したネットワークカードIP：</string>
     <string name="you_xi_tong_mo_ren_fen_pei">システムデフォルトで割り当て</string>
     <string name="dang_qian_wu_ren_wu">現在タスクはありません</string>
-    <string name="que_ren_shan_chu_">選択された %1$d 個のファイルを削除しますか？\n</string>
+    <plurals name="que_ren_shan_chu_">
+        <item quantity="other">選択された %1$d 個のファイルを削除しますか？\n</item>
+    </plurals>
     <string name="que_ren_shan_chu">削除を確認</string>
     <string name="shan_chu_wen_jian_shi_bai">ファイルの削除に失敗しました</string>
     <string name="shan_chu_zhong__">削除中……</string>
     <string name="delete_failed_message">%1$d番目のファイル：\n%2$s\n削除に失敗しました！</string>
     <string name="file_delete_success">ファイルの削除に成功しました！</string>
     <string name="qing_xian_qu_xiao_xuan_ze">まず選択をキャンセルしてください！</string>
-    <string name="selected_items_count">%1$d 項目を選択中</string>
+    <plurals name="selected_items_count">
+        <item quantity="other">%1$d 項目を選択中</item>
+    </plurals>
     <string name="jin_ru_mu_lu_shi_bai">ディレクトリに入れませんでした</string>
     <string name="tiao_zhuan_shi_bai">ジャンプに失敗しました</string>
     <string name="shua_xin_shi_bai">更新に失敗しました</string>
     <string name="yi_jing_dao_gen_mu_lu_le">すでにルートディレクトリにいます</string>
-    <string name="fu_mu_lu_wen_jian_shu_wei_kong">親ディレクトリのファイル数が空です。戻れなくなるのを避けるため、切り替えを実行しません！</string>
     <string name="wu_quan_fang_wen_shang_ceng_mu_lu">上位ディレクトリにアクセスする権限がありません</string>
     <string name="options">オプション</string>
     <string name="github_home_page">GitHubホームページ</string>
@@ -95,7 +99,6 @@
     <string name="dang_qian_zui_gao_ke_she_zhi">現在の最大設定：%1$d</string>
     <string name="she_zhi_huan_chong_qu_kuai_shu">バッファブロック数を設定（1MB/ブロック）</string>
     <string name="huan_chong_qu_kuai_shu_bu_neng_wei_kong">バッファブロック数は空にできません</string>
-    <string name="zui_xiao_ke_she_zhi_16">最小設定は 16</string>
     <string name="connect_to_server">サーバーに接続</string>
     <string name="please_enter_the_server_ip">サーバーのIPを入力してください</string>
     <string name="please_enter_the_home_dir">ホームディレクトリを入力してください</string>
@@ -105,7 +108,6 @@
     <string name="shizuku_not_running">shizukuが実行されていません</string>
     <string name="shizuku_not_running_message">ADB/ROOTモードのIOサービスをサポートするには、shizukuを起動する必要があります。</string>
     <string name="open_shizuku">shizukuを開く</string>
-    <string name="install_sui">Suiをインストール</string>
     <string name="please_install_shizuku">Shizukuがインストールされていません。まずインストールしてください</string>
     <string name="connecting">接続中……</string>
     <string name="starting_io_service">IOサービスを起動中……</string>

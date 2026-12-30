@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import top.weixiansen574.hybridfilexfer.core.bean.Directory;
@@ -100,7 +101,8 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
             callback.onConnectingTransferChannel(name, inetAddress, bindAddress);
             try {
                 socketChannel = open(transferAddress(name, inetAddress), bindAddress);
-                connections.add(new TransferConnection(name, new DataByteChannel(socketChannel)));
+                String label = TransferConnection.label(Arrays.asList(names), name, inetAddress);
+                connections.add(new TransferConnection(label, new DataByteChannel(socketChannel)));
             } catch (IOException e) {
                 callback.onConnectTransferChannelFailed(name,inetAddress, e);
                 ctChannel.writeBoolean(false);
@@ -315,7 +317,9 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
             fileList.add(new RemoteFile(new File(path)));
         }
         Directory remoteDir = new Directory(ctChannel.readUTF(), ctChannel.readInt());//对方的localDir
-        Directory localDir = new Directory(ctChannel.readUTF(), Directory.getCurrentFileSystem());//对方为remoteDir
+        String source = ctChannel.readUTF();
+        if (!pathAllowed(source)) throw new IOException("来源目录不在共享范围内");
+        Directory localDir = new Directory(source, Directory.getCurrentFileSystem());
         callBack.onSending();
         isRun = sendFiles(fileList,localDir,remoteDir,callBack);
     }

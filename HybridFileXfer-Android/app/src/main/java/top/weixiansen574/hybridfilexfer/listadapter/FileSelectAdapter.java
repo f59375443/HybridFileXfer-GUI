@@ -84,7 +84,8 @@ public abstract class FileSelectAdapter extends RecyclerView.Adapter<FileSelectA
                         files.add(file.getPath());
                     }
                     StringBuilder sb = new StringBuilder();
-                    sb.append(context.getString(R.string.que_ren_shan_chu_, selectedItems.size()));
+                    sb.append(context.getResources().getQuantityString(R.plurals.que_ren_shan_chu_,
+                            selectedItems.size(), selectedItems.size()));
                     if (selectedItems.size() < 4) {
                         for (String file : files) {
                             sb.append(file).append("\n");
@@ -169,6 +170,7 @@ public abstract class FileSelectAdapter extends RecyclerView.Adapter<FileSelectA
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         RemoteFile item = files.get(position);
         View itemView = holder.itemView;
+        itemView.setSelected(selectedItems.contains(item));
         holder.fileName.setText(item.getName());
         if (position == 0) {//..文件夹
             itemView.setBackground(null);
@@ -255,7 +257,7 @@ public abstract class FileSelectAdapter extends RecyclerView.Adapter<FileSelectA
 
     private void updateSelectedCount() {
         int size = selectedItems.size();
-        fileSelectToolbar.setTitle(context.getString(R.string.selected_items_count, size));
+        fileSelectToolbar.setTitle(context.getResources().getQuantityString(R.plurals.selected_items_count, size, size));
 
         if (selectedItems.isEmpty()) {
             fileSelectToolbar.setVisibility(View.INVISIBLE);
@@ -435,7 +437,6 @@ public abstract class FileSelectAdapter extends RecyclerView.Adapter<FileSelectA
             directory = directory.parent();
         }
         Collections.reverse(positions);
-        System.out.println(positions);
         return positions;
     }
 

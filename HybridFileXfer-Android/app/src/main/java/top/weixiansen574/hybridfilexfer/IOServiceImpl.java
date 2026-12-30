@@ -31,7 +31,6 @@ public class IOServiceImpl extends IIOService.Stub {
             }
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_WRITE_ONLY);
         } catch (IOException e) {
-            e.printStackTrace();
             return null;
         }
     }
@@ -40,7 +39,6 @@ public class IOServiceImpl extends IIOService.Stub {
         try {
             return ParcelFileDescriptor.open(new File(path),ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (FileNotFoundException e) {
-            e.printStackTrace();
             return null;
         }
     }
@@ -107,7 +105,6 @@ public class IOServiceImpl extends IIOService.Stub {
     public boolean deleteFile(String path){
         File file = new File(path);
         if (!file.exists()) {
-            System.out.println("文件或目录不存在: " + path);
             return false;
         }
 

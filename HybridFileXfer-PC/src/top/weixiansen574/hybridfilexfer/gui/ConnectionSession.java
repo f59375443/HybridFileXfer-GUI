@@ -29,7 +29,8 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
     private final String serial, host;
     private final Path directory;
     private final boolean createDefault;
-    private final int port, handshakeMillis;
+    private final int port, handshakeMillis, usbWaitMillis;
+    private long usbDeadline;
     private final ArrayDeque<String> events = new ArrayDeque<>();
     private final Thread worker = new Thread(this, "HFX-session");
     private boolean interruptible;
@@ -47,6 +48,11 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
 
     ConnectionSession(Adb adb, String serial, String host, Path directory, boolean createDefault,
                       int port, int handshakeMillis) {
+        this(adb, serial, host, directory, createDefault, port, handshakeMillis, 60000);
+    }
+
+    ConnectionSession(Adb adb, String serial, String host, Path directory, boolean createDefault,
+                      int port, int handshakeMillis, int usbWaitMillis) {
         this.adb = adb;
         this.serial = serial;
         this.host = host;
@@ -54,6 +60,7 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
         this.createDefault = createDefault;
         this.port = port;
         this.handshakeMillis = handshakeMillis;
+        this.usbWaitMillis = usbWaitMillis;
     }
 
     static boolean validIp(String text) {
@@ -111,7 +118,8 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
         } catch (Exception e) {
             if (!cancelled) {
                 log(e.toString());
-                if (timedOut) problem = "手机响应超时，请重新启动手机服务并检查所选网卡。";
+                if (!connected && usbTimeLeft() <= 0) problem = "等待手机超时，请启动手机端服务后重试。";
+                else if (timedOut) problem = "手机响应超时，请重新启动手机服务并检查所选网卡。";
                 else if (problem == null && connected) problem = "与手机的连接已中断，请在手机上重新启动服务。";
                 else if (problem == null) problem = friendly(e);
             }
@@ -139,13 +147,20 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
         }
     }
 
+    // The USB service wait starts after the launch attempt. Both retries and the
+    // final handshake share the same deadline. A connected session has no time limit.
+    private long usbTimeLeft() {
+        return usbDeadline == 0 ? Long.MAX_VALUE : usbDeadline - System.nanoTime();
+    }
+
     private void connect(SharedFolder share, int forwarded) throws Exception {
         String address = forwarded == 0 ? host : "127.0.0.1";
-        long deadline = 0;
         while (!cancelled) {
+            if (usbTimeLeft() <= 0) throw new IOException("等待手机超时");
             refused = false;
             try (JdkHFXClient client = new JdkHFXClient(address, port, share, forwarded)) {
                 if (handshake(client)) {
+                    if (!connected) throw new IOException("握手超时");
                     if (!cancelled) client.start(this);
                     return;
                 }
@@ -157,7 +172,7 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
                 problem = "请确认手机已启动服务，IP 正确，且电脑和手机在同一局域网。";
                 return;
             }
-            if (deadline == 0) {
+            if (usbDeadline == 0) {
                 state("等待手机启动服务", "手机选通道，点“启动服务器并等待连接”。授权后若未自动启动，请再点一次。");
                 try {
                     adb.launch(serial);
@@ -169,17 +184,15 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
                     }
                     state("请手动打开手机端", "手机打开多轨快传，选择通道并启动服务。授权后若未自动启动，请再点一次。");
                 }
-                deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+                usbDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(usbWaitMillis);
             }
-            if (System.nanoTime() >= deadline) {
-                problem = "等待手机超时，请启动手机端服务后重试。";
-                return;
-            }
-            Thread.sleep(1200);
+            TimeUnit.NANOSECONDS.sleep(Math.min(TimeUnit.MILLISECONDS.toNanos(1200), usbTimeLeft()));
         }
     }
 
     private boolean handshake(JdkHFXClient client) throws IOException {
+        long remaining = usbTimeLeft();
+        if (remaining <= 0) throw new IOException("等待手机超时");
         java.util.Timer timer = new java.util.Timer("HFX-handshake", true);
         TimerTask timeout = new TimerTask() {
             @Override public void run() {
@@ -191,7 +204,7 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
                 }
             }
         };
-        timer.schedule(timeout, handshakeMillis);
+        timer.schedule(timeout, Math.min(handshakeMillis, 1 + TimeUnit.NANOSECONDS.toMillis(remaining - 1)));
         try {
             return client.connect(this);
         } finally {
@@ -229,6 +242,7 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
     }
     @Override public void onRemoteOOM() { problem = "手机内存不足，请调小手机的本地缓冲区块数。"; }
     @Override public synchronized void onConnectSuccess(List<String> names) {
+        if (cancelled || timedOut || usbTimeLeft() <= 0) return;
         channels = String.join("  +  ", names);
         connected = true;
         state("已连接", "在手机点“传输文件”，长按选择文件后确认发送。");
@@ -276,5 +290,9 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
         state(sending ? "发送完成" : "接收完成", Utils.formatFileSize(bytes) + "    " + Utils.formatTime(Math.max(0, ms))
                 + "    平均 " + Utils.averageSpeed(bytes, ms));
     }
-    @Override public void onExit() { problem = null; }
+    @Override public void onExit() {
+        // A previous file error remains in history, but the peer shut down cleanly.
+        problem = null;
+        failed = false;
+    }
 }

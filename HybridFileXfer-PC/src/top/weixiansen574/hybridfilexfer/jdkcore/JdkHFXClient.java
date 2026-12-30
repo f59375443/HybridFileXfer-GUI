@@ -64,7 +64,6 @@ public class JdkHFXClient extends HFXClient {
         if (folder != null) return false;
         File file = new File(path);
         if (!file.exists()) {
-            System.out.println("文件或目录不存在: " + path);
             return false;
         }
 

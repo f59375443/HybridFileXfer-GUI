@@ -8,6 +8,12 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.net.InetAddress;
+import java.util.Arrays;
+import java.util.List;
 
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -26,6 +32,10 @@ import org.robolectric.shadows.ShadowEnvironment;
 import static org.robolectric.Shadows.shadowOf;
 
 import top.weixiansen574.hybridfilexfer.listadapter.NetCardsAdapter;
+import top.weixiansen574.hybridfilexfer.core.TransferConnection;
+import top.weixiansen574.hybridfilexfer.core.Utils;
+import top.weixiansen574.hybridfilexfer.core.bean.ServerNetInterface;
+import top.weixiansen574.hybridfilexfer.core.bean.TrafficInfo;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, qualifiers = "zh-rCN", shadows = ConnectionScreenTest.Storage.class)
@@ -37,6 +47,52 @@ public class ConnectionScreenTest {
     }
 
     @Before public void before() { Storage.allowed = false; }
+
+    @Test public void multipleAddressesKeepSeparateStatesAndSpeedRows() throws Exception {
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            NetCardsAdapter adapter = new NetCardsAdapter(activity, null);
+            List<NetCardsAdapter.ItemServerNetInterface> items =
+                    org.robolectric.util.ReflectionHelpers.getField(adapter, "netInterfaceList");
+            items.clear();
+            for (int i = 1; i <= 2; i++) {
+                items.add(new NetCardsAdapter.ItemServerNetInterface("wlan0",
+                        InetAddress.getByAddress(new byte[]{10, 0, 0, (byte) i}), "idle"));
+            }
+            adapter.selectOnly(0);
+            ServerNetInterface first = adapter.getSelectedInterfaces().get(0);
+            adapter.changeItemState(first, "connected");
+            RecyclerView list = new RecyclerView(activity);
+            list.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(activity));
+            NetCardsAdapter.ViewHolder holder = adapter.onCreateViewHolder(list, 0);
+            TextView state = holder.itemView.findViewById(R.id.txv_interface_name_and_state);
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals("wlan0 | connected", state.getText().toString());
+            adapter.onBindViewHolder(holder, 1);
+            assertEquals("wlan0 | idle", state.getText().toString());
+            holder.itemView.findViewById(R.id.cb_interface_enable).performClick();
+            ServerNetInterface second = adapter.getSelectedInterfaces().get(1);
+            adapter.changeItemState(second, "waiting");
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals("wlan0 | connected", state.getText().toString());
+            assertEquals(java.util.Collections.singleton("wlan0"), adapter.selectedNames());
+
+            List<String> names = Arrays.asList(first.name, second.name);
+            String one = TransferConnection.label(names, first.name, first.address);
+            String two = TransferConnection.label(names, second.name, second.address);
+            assertNotEquals(one, two);
+            assertEquals("wlan0", TransferConnection.label(Arrays.asList("USB_ADB", "wlan0"), "wlan0", first.address));
+            TransferDialog dialog = new TransferDialog(activity, false, Arrays.asList(one, two));
+            dialog.show(() -> { });
+            LinearLayout rows = dialog.getDialog().findViewById(R.id.linearLayout);
+            dialog.showSpeeds(Arrays.asList(new TrafficInfo(two, 0, 2048), new TrafficInfo(one, 0, 1024)));
+            TextView row1 = rows.getChildAt(0).findViewById(R.id.download_speed);
+            TextView row2 = rows.getChildAt(1).findViewById(R.id.download_speed);
+            assertEquals(Utils.formatSpeed(1024), row1.getText().toString());
+            assertEquals(Utils.formatSpeed(2048), row2.getText().toString());
+            dialog.dismiss();
+        }
+    }
 
     @Test public void initialScreenDoesNotStartService() {
         try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {

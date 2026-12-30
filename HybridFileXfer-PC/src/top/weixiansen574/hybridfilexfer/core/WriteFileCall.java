@@ -1,5 +1,6 @@
 package top.weixiansen574.hybridfilexfer.core;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -13,6 +14,26 @@ public abstract class WriteFileCall implements Callable<Void> {
     private final ArrayList<LinkedList<FileBlock>> dequeArray;
     private boolean canceled = false;
     private IOException channelFailure;
+
+    // Another track can deliver a file before its directory header. Record missing
+    // parents before mkdirs/prepare implicitly creates them. Never stamp an old directory.
+    private final Map<File, DirectoryState> directories = new HashMap<>();
+
+    private static final class DirectoryState {
+        final boolean existed;
+        Long modified;
+
+        DirectoryState(boolean existed) { this.existed = existed; }
+    }
+
+    private void rememberDirectories(File dir) throws Exception {
+        while (dir != null && !directories.containsKey(dir)) {
+            boolean existed = directoryExists(dir.getPath());
+            directories.put(dir, new DirectoryState(existed));
+            if (existed) break;
+            dir = dir.getParentFile();
+        }
+    }
 
     // Keep only gaps between tracks. A single high block number must not allocate a huge bitmap.
     private static final class Sequence {
@@ -63,8 +84,14 @@ public abstract class WriteFileCall implements Callable<Void> {
                 Pending file = pending.get(block.fileIndex);
                 if (block.isDirectory()) {
                     if (file != null) throw new IOException("文件和文件夹编号冲突：" + block.path);
+                    File dir = new File(block.path);
+                    rememberDirectories(dir);
+                    DirectoryState state = directories.get(dir);
+                    if (state.modified != null) {
+                        throw new IOException("同一批文件包含重名目录，请更新发送端或分开传输。");
+                    }
                     tryMkdirs(block.path);
-                    setLastModified(block.path, block.lastModified);
+                    state.modified = block.lastModified;
                     finished.add(block.fileIndex);
                     continue;
                 }
@@ -78,6 +105,7 @@ public abstract class WriteFileCall implements Callable<Void> {
                         channel = null;
                     }
                     if (file == null) {
+                        rememberDirectories(new File(block.path).getParentFile());
                         createParentDirIfNotExists(block.path);
                         destination = destinationFor(block);
                         if (block.calcBlockCount() > 1) {
@@ -110,6 +138,14 @@ public abstract class WriteFileCall implements Callable<Void> {
             if (channelFailure != null) throw channelFailure;
             if (!canceled && (!pending.isEmpty() || !finished.ahead.isEmpty()))
                 throw new IOException("收到的文件或分块不完整，请重新传输。");
+            if (!canceled) {
+                for (Map.Entry<File, DirectoryState> entry : directories.entrySet()) {
+                    DirectoryState dir = entry.getValue();
+                    if (!dir.existed && dir.modified != null) {
+                        setLastModified(entry.getKey().getPath(), dir.modified);
+                    }
+                }
+            }
         } catch (Exception e) {
             cancel();
             throw e;
@@ -132,6 +168,11 @@ public abstract class WriteFileCall implements Callable<Void> {
     public synchronized void failChannel(IOException error) {
         if (channelFailure == null) channelFailure = error;
         cancel();
+    }
+
+    // A disk failure can race a socket failure. Classify the actual exception that won.
+    synchronized boolean isChannelFailure(Throwable cause) {
+        return cause != null && cause == channelFailure;
     }
 
     public synchronized void cancel(){
@@ -213,7 +254,7 @@ public abstract class WriteFileCall implements Callable<Void> {
 
     private void setLastModified(String file, long time) throws Exception {
         if (!setFileLastModified(file,time)) {
-            System.out.println("Warning! file cannot set last modified:" + file);
+            System.err.println("Could not preserve the modification time");
         }
     }
 
@@ -222,6 +263,7 @@ public abstract class WriteFileCall implements Callable<Void> {
     protected void finishFile(String destination, String requested) throws Exception { }
 
     protected abstract void createParentDirIfNotExists(String path) throws Exception;
+    protected abstract boolean directoryExists(String path) throws Exception;
     protected abstract void tryMkdirs(String path) throws Exception;
     protected abstract FileChannel createAndOpenFile(String path,long length) throws Exception;
     protected abstract void closeFile() throws Exception;

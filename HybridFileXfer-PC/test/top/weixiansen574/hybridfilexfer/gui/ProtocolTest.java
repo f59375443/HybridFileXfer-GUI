@@ -2,10 +2,13 @@ package top.weixiansen574.hybridfilexfer.gui;
 
 import top.weixiansen574.hybridfilexfer.Adb;
 import top.weixiansen574.hybridfilexfer.core.FileBlock;
+import top.weixiansen574.hybridfilexfer.core.TransferConnection;
 import top.weixiansen574.hybridfilexfer.core.bean.Directory;
+import top.weixiansen574.hybridfilexfer.jdkcore.JdkWriteFileCall;
 
 import java.io.*;
 import java.net.*;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Arrays;
@@ -58,6 +61,119 @@ final class ProtocolTest {
         System.out.println("LAN, handshake timeout, version, out-of-range buffer count, cancellation and reconnection passed");
         badTransfers(root);
         System.out.println("Missing source, incomplete, duplicate, inconsistent and short blocks, remote error and exact block passed");
+        longNames(root);
+        legacyFilesAndTimes(root);
+        for (String address : new String[]{"127.0.0.1", "127.0.0.2"}) {
+            InetAddress ip = InetAddress.getByName(address);
+            assert TransferConnection.label(Arrays.asList("wlan0", "wlan0"), "wlan0", ip)
+                    .equals("wlan0 · " + address);
+            assert TransferConnection.label(Arrays.asList("wlan0", "USB_ADB"), "wlan0", ip).equals("wlan0");
+        }
+        System.out.println("CLI original files, directory times and multi-address labels passed");
+        usbDeadline(root);
+        System.out.println("Long name collisions, interrupted data vs disk errors and shared USB deadline passed");
+    }
+
+    private static void legacyFilesAndTimes(Path root) throws Exception {
+        Path legacy = Files.createDirectory(root.resolve("legacy"));
+        Path original = Files.write(legacy.resolve("notes.txt"), new byte[]{9});
+        Path fresh = legacy.resolve("folder");
+        Path old = Files.createDirectory(legacy.resolve("old"));
+        long oldTime = MODIFIED - 60000;
+        assert old.toFile().setLastModified(oldTime);
+        JdkWriteFileCall writer = new JdkWriteFileCall(new LinkedBlockingDeque<>(), 1);
+        writer.putBlock(new FileBlock(true, 0, original.toString(), MODIFIED, 1, 0,
+                ByteBuffer.allocate(1).put((byte) 7)), 0);
+        // A faster track delivered the child before its parent header.
+        writer.putBlock(new FileBlock(true, 2, fresh.resolve("child").toString(), MODIFIED, 1, 0,
+                ByteBuffer.allocate(1).put((byte) 8)), 0);
+        writer.putBlock(new FileBlock(false, 1, fresh.toString(), MODIFIED, 0, 0, null), 0);
+        writer.putBlock(new FileBlock(false, 3, old.toString(), MODIFIED, 0, 0, null), 0);
+        writer.finishChannel(0);
+        writer.call();
+        assert Arrays.equals(Files.readAllBytes(original), new byte[]{9});
+        assert Arrays.equals(Files.readAllBytes(legacy.resolve("notes (1).txt")), new byte[]{7});
+        assert Arrays.equals(Files.readAllBytes(fresh.resolve("child")), new byte[]{8});
+        assert fresh.toFile().lastModified() == MODIFIED && old.toFile().lastModified() == oldTime;
+        JdkWriteFileCall conflict = new JdkWriteFileCall(new LinkedBlockingDeque<>(), 1);
+        conflict.putBlock(new FileBlock(false, 0, original.toString(), MODIFIED, 0, 0, null), 0);
+        conflict.finishChannel(0);
+        try {
+            conflict.call();
+            throw new AssertionError("A directory cannot replace a file");
+        } catch (IOException expected) {
+            assert Arrays.equals(Files.readAllBytes(original), new byte[]{9});
+        }
+    }
+
+    private static void usbDeadline(Path root) throws Exception {
+        // A short budget must stop before retrying. A longer one must interrupt an
+        // already open handshake rather than starting a fresh 20-second timer.
+        for (int waitMs : new int[]{250, 2200}) {
+            try (ServerSocket phone = listener()) {
+                FakeAdb adb = new FakeAdb(phone.getLocalPort());
+                ConnectionSession session = new ConnectionSession(adb, "phone-1", null, root, false,
+                        ConnectionSession.PORT, 20000, waitMs);
+                session.start();
+                try {
+                    try (Wire control = new Wire(phone)) { control.hello(); }
+                    if (waitMs > 1200) {
+                        try (Wire stalled = new Wire(phone)) {
+                            stalled.hello();
+                            assert stalled.in.read() == -1;
+                        }
+                    }
+                    await(() -> session.done);
+                    assert session.failed && !session.connected && session.detail.contains("超时") : session.history();
+                    assert adb.launchCount == 1 && adb.removed;
+                    phone.setSoTimeout(100);
+                    try (Socket unexpected = phone.accept()) {
+                        throw new AssertionError("Retried past the USB deadline");
+                    } catch (SocketTimeoutException expected) { }
+                } finally { if (!session.done) session.cancel(); }
+            }
+        }
+    }
+
+    private static void longNames(Path root) throws Exception {
+        try (ServerSocket phone = listener()) {
+            ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, phone.getLocalPort(), 5000);
+            session.start();
+            try (Wire control = new Wire(phone)) {
+                control.hello();
+                control.offer("wlan0");
+                try (Wire track = control.accept(phone, "wlan0")) {
+                    control.finish(root);
+                    String stem = String.join("", java.util.Collections.nCopies(251, "x"));
+                    for (int length : new int[]{251, 252, 255}) {
+                        Path dir = Files.createDirectory(root.resolve("length-" + length));
+                        Path original = dir.resolve(stem.substring(0, length - 4) + ".txt");
+                        Files.write(original, new byte[]{7});
+                        control.out.writeShort(REQUEST_RECEIVE);
+                        track.block(0, original.toString(), new byte[]{31}, 0);
+                        track.out.writeShort(EOF);
+                        if (!control.in.readBoolean()) throw new AssertionError(control.text());
+                        control.out.writeBoolean(true);
+                        Path copy = dir.resolve(stem.substring(0, 247) + " (1).txt");
+                        assert Files.readAllBytes(original)[0] == 7;
+                        assert Files.readAllBytes(copy)[0] == 31 && !hasPartial(dir);
+                    }
+                    String prefix = stem.substring(0, 246);
+                    Path unicode = root.resolve(prefix + "📁z.txt");
+                    Files.write(unicode, new byte[]{8});
+                    control.out.writeShort(REQUEST_RECEIVE);
+                    track.block(0, unicode.toString(), new byte[]{77}, 0);
+                    track.out.writeShort(EOF);
+                    if (!control.in.readBoolean()) throw new AssertionError(control.text());
+                    control.out.writeBoolean(true);
+                    assert Files.readAllBytes(unicode)[0] == 8;
+                    assert Files.readAllBytes(root.resolve(prefix + " (1).txt"))[0] == 77;
+                    control.out.writeShort(SHUTDOWN);
+                    await(() -> session.done);
+                    assert !session.failed : session.history();
+                }
+            } finally { if (!session.done) session.cancel(); }
+        }
     }
 
     private static void browse(Wire control, Path root) throws Exception {
@@ -229,7 +345,8 @@ final class ProtocolTest {
 
     private static void badTransfers(Path root) throws Exception {
         try (ServerSocket phone = listener()) {
-            for (String scenario : new String[]{"source", "incomplete", "duplicate", "changed", "short", "remote", "exact"}) {
+            for (String scenario : new String[]{"source", "incomplete", "duplicate", "changed", "short", "remote",
+                    "lost", "disk", "exact"}) {
                 ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, phone.getLocalPort(), 5000);
                 session.start();
                 try (Wire control = new Wire(phone)) {
@@ -255,7 +372,15 @@ final class ProtocolTest {
                             control.out.writeShort(REQUEST_RECEIVE);
                             byte[] data = new byte[scenario.equals("exact") ? BLOCK : BLOCK + 2];
                             data[0] = 45;
-                            if (scenario.equals("short")) {
+                            if (scenario.equals("lost")) {
+                                track.block(0, path, data, 0);
+                                track.socket.shutdownOutput();
+                            } else if (scenario.equals("disk")) {
+                                // The parent is a regular file. This really is a storage error.
+                                Path occupied = Files.write(root.resolve("not-a-directory"), new byte[]{5});
+                                track.block(0, occupied.resolve("child").toString(), new byte[]{7}, 0);
+                                track.out.writeShort(EOF);
+                            } else if (scenario.equals("short")) {
                                 track.out.writeShort(FILE);
                                 track.out.writeInt(0);
                                 track.text(path);
@@ -283,12 +408,22 @@ final class ProtocolTest {
                                 assert session.detail.equals("phone read error");
                                 control.out.writeShort(SHUTDOWN);
                             } else {
-                                assert !control.in.readBoolean() && control.text().contains("分块");
+                                assert !control.in.readBoolean();
+                                String reason = control.text();
+                                if (scenario.equals("lost")) assert reason.contains("EOFException") : reason;
+                                else if (!scenario.equals("disk")) assert reason.contains("分块") : reason;
                             }
                         }
                         await(() -> session.done);
-                        assert session.failed != scenario.equals("exact") : scenario;
-                        if (session.failed) {
+                        if (scenario.equals("lost")) {
+                            assert session.detail.contains("传输中断") && !session.history().contains("写入文件失败");
+                        }
+                        if (scenario.equals("disk")) assert session.detail.contains("写入文件失败") : session.history();
+                        if (scenario.equals("source") || scenario.equals("remote")) {
+                            assert !session.failed && session.title.equals("手机已断开连接") : session.history();
+                            assert session.history().contains("读取文件失败") : session.history();
+                        } else assert session.failed != scenario.equals("exact") : scenario;
+                        if (!scenario.equals("exact")) {
                             assert !session.history().contains("完成");
                             assert !Files.exists(Paths.get(path));
                         }

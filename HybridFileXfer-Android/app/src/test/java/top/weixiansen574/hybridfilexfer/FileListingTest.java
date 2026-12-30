@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.io.File;
+import java.nio.channels.FileChannel;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -22,11 +23,14 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.TimeUnit;
 
 import top.weixiansen574.hybridfilexfer.aidl.IFileListCallback;
 import top.weixiansen574.hybridfilexfer.aidl.IIOService;
 import top.weixiansen574.hybridfilexfer.aidl.ParcelableRemoteFile;
+import top.weixiansen574.hybridfilexfer.core.ReadFileCall;
+import top.weixiansen574.hybridfilexfer.core.bean.Directory;
 import top.weixiansen574.hybridfilexfer.core.bean.RemoteFile;
 import top.weixiansen574.hybridfilexfer.droidcore.HFXServer;
 
@@ -34,6 +38,49 @@ import top.weixiansen574.hybridfilexfer.droidcore.HFXServer;
 @Config(sdk = 34)
 public class FileListingTest {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
+
+    @Test public void typedPhonePathsPreserveOnlyTheSelectedSubtree() {
+        Directory pc = new Directory("D:\\Share", Directory.FILE_SYSTEM_WINDOWS);
+        Directory phone = new Directory("/receive", Directory.FILE_SYSTEM_UNIX);
+        for (String entered : new String[]{"/storage/DCIM", "/storage/DCIM//", "//storage///DCIM/"}) {
+            Directory source = new Directory(entered, Directory.FILE_SYSTEM_UNIX);
+            assertEquals("D:\\Share\\旅行\\图.png",
+                    source.generateTransferPath("/storage/DCIM/旅行/图.png", pc));
+            assertEquals("/receive/照_片.jpg",
+                    source.generateTransferPath("/storage//DCIM/照\\片.jpg", phone));
+            assertEquals("/storage/", source.parent().path);
+            for (String other : new String[]{"/storage/DCIM2/a", "/storage/dcim/a", "/storage/DCIM/../a"}) {
+                assertThrows(IllegalArgumentException.class, () -> source.generateTransferPath(other, pc));
+            }
+        }
+        Directory root = new Directory("///", Directory.FILE_SYSTEM_UNIX);
+        assertNull(root.parent());
+        assertEquals("/receive/example", root.generateTransferPath("/example", phone));
+    }
+
+    @Test public void mappedSiblingsKeepSeparateTreesOnWindows() throws Exception {
+        Directory source = new Directory("/sd", Directory.FILE_SYSTEM_UNIX);
+        Directory pc = new Directory("D:\\Share", Directory.FILE_SYSTEM_WINDOWS);
+        List<RemoteFile> selected = new ArrayList<>();
+        for (String name : new String[]{"10:30", "10_30 (1)", "10_30", "Pictures", "PICTURES"}) {
+            selected.add(new RemoteFile(name, "/sd/" + name, 1, 0, true));
+        }
+        ReadFileCall sender = new ReadFileCall(new LinkedBlockingDeque<>(), selected, source, pc, 1) {
+            @Override protected boolean fileExists(String path) { return true; }
+            @Override protected List<RemoteFile> listFiles(String path) {
+                return path.endsWith("/child") ? Collections.emptyList()
+                        : Collections.singletonList(new RemoteFile("child", path + "/child", 2, 0, true));
+            }
+            @Override protected FileChannel openFile(String path) { throw new AssertionError(path); }
+            @Override protected void closeFile() { throw new AssertionError(); }
+        };
+        sender.call();
+        for (String name : new String[]{"10_30", "10_30 (1)", "10_30 (2)", "Pictures", "PICTURES (1)"}) {
+            assertEquals(pc.path + name, sender.takeBlock().path);
+            assertEquals(pc.path + name + "\\child", sender.takeBlock().path);
+        }
+        assertSame(ReadFileCall.END_POINT, sender.takeBlock());
+    }
 
     // Force generated AIDL proxies to serialize instead of returning the local Java interface.
     private static class Service extends IOServiceImpl {

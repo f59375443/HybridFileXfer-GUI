@@ -1,0 +1,33 @@
+# Local SDK, private signing files, local preferences
+local.properties
+key.properties
+keystore.properties
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.dpapi
+*.pem
+*.key
+.env
+.env.*
+.hybridfilexfer/
+desktop.properties
+# Generated files and editor state
+.gradle/
+.idea/
+.vscode/
+.cxx/
+.externalNativeBuild/
+build/
+out/
+*.iml
+*.class
+*.apk
+*.aab
+*.part
+*.log
+*.zip
+*~
+.DS_Store
+Thumbs.db

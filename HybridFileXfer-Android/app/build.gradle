@@ -1,0 +1,76 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'top.weixiansen574.hybridfilexfer'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "top.weixiansen574.hybridfilexfer"
+        minSdk 24
+        targetSdk 34
+        versionCode 300
+        versionName "3.0.0 - beta"
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a", "x86", "x86_64"// 指定目标 CPU 架构
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt" // 指定 CMakeLists.txt 位置
+        }
+    }
+
+    // AGP 8.1 cannot align uncompressed native libraries for 16 KiB devices.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
+    buildFeatures {
+        viewBinding true
+        buildConfig = true
+        aidl = true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        // Keep the upstream package and its data intact. Sign the local APK separately.
+        local {
+            initWith release
+            matchingFallbacks = ['release']
+            minifyEnabled false
+            applicationIdSuffix ".local"
+            versionNameSuffix "-local"
+        }
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        // Robolectric's ParcelFileDescriptor shadow reads java.io.FileDescriptor on JDK 17.
+        unitTests.all {
+            jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED'
+            if (System.getenv('HFX_PC_JAR')) inputs.file(System.getenv('HFX_PC_JAR'))
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.12.2'
+    implementation "dev.rikka.shizuku:api:13.1.5"
+    implementation "dev.rikka.shizuku:provider:13.1.5"
+    implementation "io.github.l4digital:fastscroll:2.1.0"
+}

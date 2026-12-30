@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.exe binary
+*.dll binary
+*.jar binary
+*.png binary
+*.ico binary
+LICENSE.txt -text

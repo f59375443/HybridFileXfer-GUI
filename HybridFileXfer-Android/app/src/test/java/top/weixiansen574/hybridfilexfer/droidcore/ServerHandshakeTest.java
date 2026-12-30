@@ -1,0 +1,326 @@
+package top.weixiansen574.hybridfilexfer.droidcore;
+
+import static org.junit.Assert.*;
+
+import org.junit.After;
+import org.junit.Test;
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.channels.ServerSocketChannel;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+import top.weixiansen574.hybridfilexfer.core.ControllerIdentifiers;
+import top.weixiansen574.hybridfilexfer.core.bean.Directory;
+import top.weixiansen574.hybridfilexfer.core.bean.RemoteFile;
+import top.weixiansen574.hybridfilexfer.core.callback.TransferFileCallback;
+import top.weixiansen574.hybridfilexfer.core.bean.ServerNetInterface;
+import top.weixiansen574.hybridfilexfer.droidcore.callback.StartServerCallback;
+
+public class ServerHandshakeTest {
+    static final class TestPool extends NativeBufferPool {
+        int limit = 8;
+        final Set<ByteBuffer> live = Collections.newSetFromMap(new IdentityHashMap<>());
+        @Override ByteBuffer allocateNative(int size) {
+            if (live.size() >= limit) return null;
+            ByteBuffer block = ByteBuffer.allocate(size);
+            live.add(block);
+            return block;
+        }
+        @Override void releaseNative(ByteBuffer block) { assertTrue(live.remove(block)); }
+    }
+
+    private final TestPool pool = new TestPool();
+    private final List<Socket> sockets = new ArrayList<>();
+    private HFXServer server;
+    private FutureTask<Void> task;
+    private int port;
+    private DataInputStream in;
+    private DataOutputStream out;
+    private String result;
+    private final CountDownLatch connected = new CountDownLatch(1);
+
+    private void start(int tracks, long timeout) throws Exception {
+        start(tracks, timeout, false);
+    }
+
+    private void start(int tracks, long timeout, boolean useStartTask) throws Exception {
+        server = new HFXServer(null, pool, timeout);
+        CountDownLatch bound = new CountDownLatch(1);
+        List<ServerNetInterface> adapters = new ArrayList<>();
+        for (int i = 0; i < tracks; i++) {
+            adapters.add(new ServerNetInterface(i == 0 ? "USB_ADB" : "test", InetAddress.getByName("127.0.0.1"), null));
+        }
+        task = new FutureTask<>(() -> {
+            StartServerCallback callback = new StartServerCallback() {
+                @Override public void onBindFailed(int port) { fail("bind"); }
+                @Override public void onStatedServer() { bound.countDown(); }
+                @Override public void onAccepted(String name) { }
+                @Override public void onAcceptFailed(String name) { result = name; }
+                @Override public void onPcOOM() { result = "PC"; }
+                @Override public void onMeOOM(int created, int requested) { result = created + "/" + requested; }
+                @Override public void onConnectSuccess() { result = "connected"; connected.countDown(); }
+            };
+            if (useStartTask) {
+                StartServerTask start = new StartServerTask(callback, server, 0, adapters, 3, 5);
+                try {
+                    start.onStart(callback);
+                } catch (Throwable failure) {
+                    start.onError(failure);
+                    if (failure instanceof Exception) throw (Exception) failure;
+                    throw new AssertionError(failure);
+                }
+            } else {
+                server.startServer(0, adapters, 3, 5, callback);
+            }
+            return null;
+        });
+        Thread thread = new Thread(task, "test-server");
+        thread.setDaemon(true);
+        thread.start();
+        assertTrue(bound.await(5, TimeUnit.SECONDS));
+        port = server.serverSocketChannel.socket().getLocalPort();
+        if (tracks == 1) assertTrue(server.serverSocketChannel.socket().getInetAddress().isLoopbackAddress());
+    }
+
+    private Socket socket() throws IOException {
+        Socket socket = new Socket("127.0.0.1", port);
+        socket.setSoTimeout(3500);
+        sockets.add(socket);
+        return socket;
+    }
+
+    private void connect(int version) throws IOException {
+        Socket control = socket();
+        in = new DataInputStream(control.getInputStream());
+        out = new DataOutputStream(control.getOutputStream());
+        out.writeBytes("HFXC");
+        out.writeInt(version);
+        if (version != 300) {
+            assertFalse(in.readBoolean());
+            assertEquals(300, in.readInt());
+            assertEquals(-1, in.read());
+            return;
+        }
+        assertTrue(in.readBoolean());
+        int count = in.readInt();
+        for (int i = 0; i < count; i++) {
+            assertEquals(i == 0 ? "USB_ADB" : "test", in.readUTF());
+            assertEquals(4, in.readUnsignedByte());
+            assertEquals(0x7f000001, in.readInt());
+            assertEquals(0, in.readUnsignedByte());
+        }
+    }
+
+    private Socket addUSB() throws IOException {
+        Socket data = socket();
+        out.writeBoolean(true);
+        out.writeUTF("USB_ADB");
+        assertTrue(in.readBoolean());
+        return data;
+    }
+
+    @After public void cleanup() throws Exception {
+        if (server != null) server.close();
+        for (Socket socket : sockets) socket.close();
+        assertTrue(pool.live.isEmpty());
+    }
+
+    @Test public void acceptsRetryThenReleasesBothChannelsAndEveryAllocationOnce() throws Exception {
+        start(1, 5000);
+        connect(299);
+        connect(300);
+        Socket data = addUSB();
+        assertEquals(5, in.readInt());
+        out.writeBoolean(true);
+        assertTrue(in.readBoolean());
+        out.writeInt(1);
+        out.writeUTF("C:\\shared");
+        task.get(5, TimeUnit.SECONDS);
+        assertEquals("connected", result);
+        assertEquals("C:\\shared", server.getRemoteHomeDir());
+        assertFalse(server.serverSocketChannel.isOpen());
+        assertEquals(3, pool.live.size());
+        server.disconnect();
+        server.disconnect();
+        assertEquals(ControllerIdentifiers.SHUTDOWN, in.readShort());
+        assertEquals(-1, in.read());
+        assertEquals(-1, data.getInputStream().read());
+    }
+
+    private Socket idleSession() throws Exception {
+        start(1, 5000, true);
+        connect(300);
+        Socket data = addUSB();
+        assertEquals(5, in.readInt());
+        out.writeBoolean(true);
+        assertTrue(in.readBoolean());
+        out.writeInt(1);
+        out.writeUTF("C:\\shared");
+        assertTrue(connected.await(3, TimeUnit.SECONDS));
+        return data;
+    }
+
+    @Test public void closingIdleControlReleasesDataSocketAndWakesPhone() throws Exception {
+        Socket data = idleSession();
+        sockets.get(0).close();
+        ExecutionException ex = assertThrows(ExecutionException.class, () -> task.get(5, TimeUnit.SECONDS));
+        assertTrue(ex.getCause() instanceof IOException);
+        assertEquals(-1, data.getInputStream().read());
+        assertTrue(pool.live.isEmpty());
+    }
+
+    private static <T> FutureTask<T> background(FutureTask<T> work) {
+        Thread thread = new Thread(work, "test-command");
+        thread.setDaemon(true);
+        thread.start();
+        return work;
+    }
+
+    @Test public void idleWatcherDoesNotReadPartialCommandReplies() throws Exception {
+        idleSession();
+        FutureTask<List<RemoteFile>> pending = background(new FutureTask<>(() ->
+                server.listClientFiles("/share")));
+        assertEquals(ControllerIdentifiers.LIST_FILES, in.readShort());
+        assertEquals("/share", in.readUTF());
+        out.writeByte(0);
+        // Keep the command in flight across an idle check with only a partial list count.
+        Thread.sleep(2250);
+        assertFalse(pending.isDone());
+        out.write(new byte[]{0, 0, 0});
+        assertTrue(pending.get(4, TimeUnit.SECONDS).isEmpty());
+        server.disconnect();
+        task.get(3, TimeUnit.SECONDS);
+        assertEquals(ControllerIdentifiers.SHUTDOWN, in.readShort());
+    }
+
+    @Test public void userDisconnectDuringWorkerStartup() throws Exception {
+        disconnectReceive(false);
+    }
+
+    @Test public void userDisconnectReleasesAStalledReceive() throws Exception {
+        disconnectReceive(true);
+    }
+
+    private void disconnectReceive(boolean waitForStall) throws Exception {
+        Socket data = idleSession();
+        TransferFileCallback progress = (TransferFileCallback) Proxy.newProxyInstance(
+                TransferFileCallback.class.getClassLoader(), new Class<?>[]{TransferFileCallback.class},
+                (proxy, method, args) -> null);
+        FutureTask<Void> receive = background(new FutureTask<>(() -> {
+            server.sendFilesToShelf(Collections.singletonList(new RemoteFile("a", "/share/a", 1, 2, false)),
+                    new Directory("/phone", 0), new Directory("/share", 0), progress);
+            return null;
+        }));
+        assertEquals(ControllerIdentifiers.REQUEST_SEND, in.readShort());
+        assertEquals(1, in.readInt());
+        assertEquals("/share/a", in.readUTF());
+        assertEquals("/phone/", in.readUTF());
+        assertEquals(0, in.readInt());
+        assertEquals("/share/", in.readUTF());
+        // Keep both sockets open without sending any file data.
+        if (waitForStall) {
+            assertThrows(java.util.concurrent.TimeoutException.class,
+                    () -> receive.get(300, TimeUnit.MILLISECONDS));
+        }
+        assertFalse(receive.isDone());
+        FutureTask<Void> close = background(new FutureTask<>(() -> {
+            server.disconnect();
+            return null;
+        }));
+        close.get(4, TimeUnit.SECONDS);
+        task.get(3, TimeUnit.SECONDS);
+        try {
+            receive.get(3, TimeUnit.SECONDS);
+        } catch (ExecutionException stopped) {
+            assertTrue(stopped.getCause().toString(), stopped.getCause() instanceof IOException);
+        }
+        assertEquals(-1, data.getInputStream().read());
+        assertTrue(pool.live.isEmpty());
+    }
+
+    @Test public void failedSecondTrackClosesTheFirst() throws Exception {
+        start(2, 5000);
+        connect(300);
+        Socket data = addUSB();
+        out.writeBoolean(false);
+        out.writeUTF("test");
+        assertFalse(in.readBoolean());
+        task.get(5, TimeUnit.SECONDS);
+        assertEquals("test", result);
+        assertEquals(-1, in.read());
+        assertEquals(-1, data.getInputStream().read());
+    }
+
+    @Test public void partialAllocationIsFreedOnFailure() throws Exception {
+        pool.limit = 1;
+        start(1, 5000);
+        connect(300);
+        Socket data = addUSB();
+        assertEquals(5, in.readInt());
+        out.writeBoolean(true);
+        assertFalse(in.readBoolean());
+        task.get(5, TimeUnit.SECONDS);
+        assertEquals("1/3", result);
+        assertTrue(pool.live.isEmpty());
+        assertEquals(-1, data.getInputStream().read());
+    }
+
+    @Test public void userStopUnblocksControlRead() throws Exception {
+        start(1, 10000);
+        connect(300);
+        server.disconnect();
+        expectStopped();
+    }
+
+    @Test public void handshakeDeadlineUnblocksMissingDataChannel() throws Exception {
+        start(1, 1200);
+        connect(300);
+        out.writeBoolean(true);
+        out.writeUTF("USB_ADB");
+        expectStopped();
+    }
+
+    @Test public void listenerRejectsUnselectedLocalAddressBeforeHandshake() throws Exception {
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        ServerNetInterface other = new ServerNetInterface("other", InetAddress.getByName("127.0.0.2"), null);
+        try (ServerSocketChannel listener = ServerSocketChannel.open()) {
+            listener.bind(new InetSocketAddress(loopback, 0));
+            port = listener.socket().getLocalPort();
+            FutureTask<Void> accept = new FutureTask<>(() -> {
+                HFXServer.acceptSelected(listener, Collections.singletonList(other)).close();
+                fail("unselected socket reached the handshake");
+                return null;
+            });
+            Thread thread = new Thread(accept, "selected-address");
+            thread.setDaemon(true);
+            thread.start();
+            Socket ignored = socket();
+            assertEquals(-1, ignored.getInputStream().read());
+            listener.close();
+            ExecutionException ex = assertThrows(ExecutionException.class, () -> accept.get(4, TimeUnit.SECONDS));
+            assertTrue(ex.getCause() instanceof IOException);
+        }
+    }
+
+    private void expectStopped() throws Exception {
+        ExecutionException ex = assertThrows(ExecutionException.class, () -> task.get(4, TimeUnit.SECONDS));
+        assertTrue(ex.getCause() instanceof IOException);
+        assertFalse(server.serverSocketChannel.isOpen());
+        assertEquals(-1, in.read());
+    }
+}

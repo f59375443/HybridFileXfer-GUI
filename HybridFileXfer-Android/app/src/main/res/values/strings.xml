@@ -161,4 +161,15 @@
     <string name="stop_transfer">Stop transfer</string>
     <string name="stop_transfer_message">Disconnect and stop this transfer? Completed files will be kept. Incomplete files may remain as .part files and cannot be resumed.</string>
     <string name="zero_speed" translatable="false">0 B/s</string>
+
+    <string name="desktop_request">Let this PC choose files?</string>
+    <string name="desktop_scope">Only allow a trusted PC. It can browse, read and add files in the folder below and its subfolders until the file window closes or the connection ends.</string>
+    <string name="desktop_change">Choose another folder</string>
+    <string name="desktop_allow">Allow this session</string>
+    <string name="desktop_inbox">Use default folder</string>
+    <string name="desktop_parent">Up one level</string>
+    <string name="desktop_unavailable">Cannot open this folder. Choose another location.</string>
+    <string name="desktop_busy">PC transfer in progress. Disconnect to stop.</string>
+    <string name="desktop_stop">Stop sharing with PC\n%1$s</string>
+    <string name="desktop_failed">Transfer failed. Tap to stop sharing\n%1$s</string>
 </resources>

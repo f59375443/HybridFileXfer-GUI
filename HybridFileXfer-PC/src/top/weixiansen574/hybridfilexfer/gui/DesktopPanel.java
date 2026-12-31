@@ -25,6 +25,7 @@ final class DesktopPanel extends JPanel {
     final JButton open = link("打开", "folder");
     final JButton history = link("连接记录", "history");
     final JButton action = new JButton("连接手机", icon("arrow"));
+    final JButton files = new JButton("选择文件", icon("folder"));
     final JLabel hint = label("", 13, false, MUTED);
     private final JLabel field = label("手机设备", 14, true, INK);
     private final JLabel badge = label("", 13, true, MUTED);
@@ -118,7 +119,18 @@ final class DesktopPanel extends JPanel {
         action.setForeground(Color.WHITE);
         action.setBackground(BLUE);
         action.putClientProperty("JButton.buttonType", "roundRect");
-        fieldRow(form, action, i, 0, 48);
+        files.setVisible(false);
+        files.setPreferredSize(new Dimension(192, 48));
+        files.setFont(action.getFont());
+        files.setForeground(Color.WHITE);
+        files.setBackground(BLUE);
+        files.setIconTextGap(9);
+        files.putClientProperty("JButton.buttonType", "roundRect");
+        JPanel actions = new JPanel(new BorderLayout(10, 0));
+        actions.setOpaque(false);
+        actions.add(files, BorderLayout.WEST);
+        actions.add(action, BorderLayout.CENTER);
+        fieldRow(form, actions, i, 0, 48);
         return form;
     }
 
@@ -220,10 +232,10 @@ final class DesktopPanel extends JPanel {
             instructions.setCaretPosition(0);
         }
         channels.setText(tracks.isEmpty() ? "" : "通道    " + tracks);
-        channels.setToolTipText(tracks.isEmpty() ? null : tracks);
+        channels.setToolTipText(tracks.isEmpty() ? null : "通道    " + tracks);
         transfer.setText(rate);
         filename.setText(currentFile.substring(Math.max(currentFile.lastIndexOf('/'), currentFile.lastIndexOf('\\')) + 1));
-        filename.setToolTipText(currentFile.isEmpty() ? null : currentFile);
+        filename.setToolTipText(currentFile.isEmpty() ? null : "文件    " + currentFile);
         modes.show(guide, "progress");
     }
 
@@ -300,7 +312,7 @@ final class DesktopPanel extends JPanel {
         return panel;
     }
 
-    private static JLabel label(String text, int size, boolean bold, Color color) {
+    static JLabel label(String text, int size, boolean bold, Color color) {
         JLabel label = new JLabel(text);
         label.putClientProperty("html.disable", true);
         label.setFont(BASE.deriveFont(bold ? Font.BOLD : Font.PLAIN, (float) size));

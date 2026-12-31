@@ -92,8 +92,30 @@ try {
             '--compress=2','--add-modules','java.desktop,java.logging,jdk.unsupported,jdk.localedata,jdk.charsets',
             '--output',"$image/runtime")
         $compiler = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-        & $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:desktop.ico "/out:$image/HybridFileXfer.exe" /reference:System.Windows.Forms.dll WindowsLauncher.cs
+        # Derive Explorer's version fields from the same label as the packaged JAR.
+        $versions = @(Get-ChildItem 'src/messages_*.properties' | ForEach-Object {
+            $label = @(Get-Content -LiteralPath $_.FullName | Where-Object { $_ -match '^version=' })
+            if ($label.Count -ne 1) { throw "Missing or duplicate version in $($_.Name)" }
+            $label[0]
+        } | Sort-Object -Unique)
+        if ($versions.Count -ne 1 -or $versions[0] -cnotmatch '^version=HybridFileXfer GUI v((\d+\.\d+\.\d+)-gui\.(\d+))$') {
+            throw 'Inconsistent or invalid GUI version'
+        }
+        $productVersion = $Matches[1]
+        $fileVersion = $Matches[2] + '.' + $Matches[3]
+        @(
+            'using System.Reflection;'
+            ('[assembly: AssemblyVersion("{0}")]' -f $fileVersion)
+            ('[assembly: AssemblyFileVersion("{0}")]' -f $fileVersion)
+            ('[assembly: AssemblyInformationalVersion("{0}")]' -f $productVersion)
+        ) | Set-Content -LiteralPath "$work/LauncherVersion.cs" -Encoding ascii
+        $versionSource = (Resolve-Path -LiteralPath "$work/LauncherVersion.cs").Path
+        & $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:desktop.ico "/out:$image/HybridFileXfer.exe" /reference:System.Windows.Forms.dll WindowsLauncher.cs $versionSource
         if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed' }
+        $info = (Get-Item -LiteralPath "$image/HybridFileXfer.exe").VersionInfo
+        if ($info.FileVersion -ne $fileVersion -or $info.ProductVersion -ne $productVersion) {
+            throw 'Launcher version does not match the JAR'
+        }
         Copy-Item -LiteralPath '使用说明.txt' -Destination $image
         if (Test-Path -LiteralPath "$Jdk/NOTICE") { Copy-Item -LiteralPath "$Jdk/NOTICE" -Destination "$image/runtime" }
         Write-Output "Windows folder: $PSScriptRoot/$image"

@@ -46,6 +46,13 @@ public class HFXServer extends HFXService {
     protected int remoteFileSystem;
     protected String remoteHomeDir;
     private String receiveRoot;
+    private String desktopReadRoot;
+    private DesktopAccess desktop;
+
+    public DesktopAccess enableDesktopControl(Runnable changed) {
+        if (connected || desktop != null) throw new IllegalStateException();
+        return desktop = new DesktopAccess(changed);
+    }
 
     private final Object lifecycle = new Object();
     private final ReentrantLock commands = new ReentrantLock();
@@ -282,27 +289,46 @@ public class HFXServer extends HFXService {
         return command(() -> {
             ctChannel.writeShort(ControllerIdentifiers.LIST_FILES);
             ctChannel.writeUTF(path);
-            int listSize = ctChannel.readInt();
-            if (listSize == -1) {
-                return null;
-            }
-            if (listSize < 0) throw new IOException("Invalid file count");
-            ArrayList<RemoteFile> remoteFiles = new ArrayList<>(Math.min(1024, listSize));
-            //| name       | path       | lastModified | size    | isDirectory |
-            //| ---------- | ---------- | ------------ | ------- | ----------- |
-            //| String:UTF | String:UTF | long:8b      | long:8b | boolean     |
-            for (int i = 0; i < listSize; i++) {
-                RemoteFile remoteFile = new RemoteFile(
-                        ctChannel.readUTF(),//name
-                        ctChannel.readUTF(),//path
-                        ctChannel.readLong(),//lastModified
-                        ctChannel.readLong(),//size
-                        ctChannel.readBoolean()//isDirectory
-                );
-                remoteFiles.add(remoteFile);
-            }
-            return remoteFiles;
+            return readClientFiles(ctChannel.readInt());
         });
+    }
+
+    private List<RemoteFile> readClientFiles(int listSize) throws IOException {
+        if (listSize == -1) return null;
+        if (listSize < 0) throw new IOException("Invalid file count");
+        ArrayList<RemoteFile> remoteFiles = new ArrayList<>(Math.min(1024, listSize));
+        for (int i = 0; i < listSize; i++) {
+            remoteFiles.add(new RemoteFile(ctChannel.readUTF(), ctChannel.readUTF(),
+                    ctChannel.readLong(), ctChannel.readLong(), ctChannel.readBoolean()));
+        }
+        return remoteFiles;
+    }
+
+    // Older clients treat the empty path as an ordinary (usually inaccessible)
+    // directory. Consume the entire response even if they return a non-empty list.
+    private boolean negotiateDesktop() throws IOException {
+        return command(() -> {
+            ctChannel.writeShort(ControllerIdentifiers.LIST_FILES);
+            ctChannel.writeUTF("");
+            int reply = ctChannel.readInt();
+            if (reply == ControllerIdentifiers.DESKTOP_VERSION) return true;
+            readClientFiles(reply);
+            return false;
+        });
+    }
+
+    boolean transferDesktop(String root, String path, List<RemoteFile> files) throws IOException {
+        if (files == null) {
+            receiveRoot = path;
+            return receiveFiles(desktop);
+        }
+        desktopReadRoot = root;
+        try {
+            return sendFiles(files, new Directory(path, Directory.getCurrentFileSystem()),
+                    new Directory(remoteHomeDir, remoteFileSystem), desktop);
+        } finally {
+            desktopReadRoot = null;
+        }
     }
 
     public boolean deleteRemoteFile(String file) throws IOException {
@@ -341,29 +367,36 @@ public class HFXServer extends HFXService {
         return names;
     }
 
-    // Protocol 300 only sends replies to phone commands. On the existing server task,
-    // check for idle EOF without sending a heartbeat or competing with a transfer.
+    // The phone retains command ownership. Only peers which explicitly negotiated
+    // the extension get polls, serialized with phone actions on the same socket.
     void watchIdleConnection() throws IOException, InterruptedException {
+        boolean enabled = desktop != null && connected && !closed && negotiateDesktop();
         ByteBuffer probe = ByteBuffer.allocate(1);
         while (connected && !closed) {
+            if (commands.tryLock()) {
+                try {
+                    if (closed) return;
+                    if (enabled) desktop.poll(ctChannel, this);
+                    else checkIdle(probe);
+                } finally {
+                    commands.unlock();
+                }
+            }
             synchronized (lifecycle) {
                 if (closed) return;
-                lifecycle.wait(2000);
+                lifecycle.wait(enabled ? (desktop.active() ? 320 : 1000) : 2000);
             }
-            if (!commands.tryLock()) continue;
-            try {
-                if (closed) return;
-                controlSocket.configureBlocking(false);
-                try {
-                    int read = controlSocket.read(probe);
-                    if (read < 0) throw new java.io.EOFException("Peer disconnected");
-                    if (read > 0) throw new IOException("Unexpected idle control data");
-                } finally {
-                    if (controlSocket.isOpen()) controlSocket.configureBlocking(true);
-                }
-            } finally {
-                commands.unlock();
-            }
+        }
+    }
+
+    private void checkIdle(ByteBuffer probe) throws IOException {
+        controlSocket.configureBlocking(false);
+        try {
+            int read = controlSocket.read(probe);
+            if (read < 0) throw new java.io.EOFException("Peer disconnected");
+            if (read > 0) throw new IOException("Unexpected idle control data");
+        } finally {
+            if (controlSocket.isOpen()) controlSocket.configureBlocking(true);
         }
     }
 
@@ -405,6 +438,7 @@ public class HFXServer extends HFXService {
             lifecycle.notifyAll();
         }
         closeQuietly(serverSocketChannel);
+        if (desktop != null) desktop.close();
         // Never interleave a shutdown frame with a transfer or wait on a blocked read.
         if (graceful && connected && commands.tryLock()) {
             try {
@@ -429,6 +463,6 @@ public class HFXServer extends HFXService {
 
     @Override
     protected ReadFileCall createReadFileCall(LinkedBlockingDeque<ByteBuffer> buffers, List<RemoteFile> files, Directory localDir, Directory remoteDir, int operateThreadCount) {
-        return new DroidReadFileCall(ioService,buffers,files,localDir,remoteDir,operateThreadCount);
+        return new DroidReadFileCall(ioService,buffers,files,localDir,remoteDir,operateThreadCount,desktopReadRoot);
     }
 }

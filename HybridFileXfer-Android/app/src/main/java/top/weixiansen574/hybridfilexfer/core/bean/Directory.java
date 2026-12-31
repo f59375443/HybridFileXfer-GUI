@@ -144,6 +144,10 @@ public class Directory {
                 throw new IllegalArgumentException("文件不在当前来源目录内，请刷新目录后重试。");
             }
             String sanitized = seg.replaceAll("[\\\\:*?\"<>|]", "_");
+            // Map before reserving sibling names so collisions are numbered as usual.
+            if (remote.fileSystem == FILE_SYSTEM_WINDOWS && (sanitized.endsWith(".") || sanitized.endsWith(" "))) {
+                sanitized = sanitized.replaceFirst("[. ]+\\z", "_");
+            }
             sanitizedSegments.add(sanitized);
         }
         // 用远程系统的分隔符拼接

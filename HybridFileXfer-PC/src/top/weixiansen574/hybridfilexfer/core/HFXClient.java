@@ -166,6 +166,11 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
         while (isRun) {
             short id = ctChannel.readShort();
             switch (id) {
+                case ControllerIdentifiers.DESKTOP_LOCKED:
+                case ControllerIdentifiers.DESKTOP_WAITING:
+                case ControllerIdentifiers.DESKTOP_SHARED:
+                    isRun = handleDesktop(id);
+                    break;
                 case ControllerIdentifiers.LIST_FILES:
                     handleListFiles();
                     break;
@@ -245,8 +250,18 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
 
     protected boolean pathAllowed(String path) { return true; }
 
+    protected boolean supportsDesktop() { return false; }
+
+    protected boolean handleDesktop(short state) throws IOException {
+        throw new IOException("Unexpected desktop command");
+    }
+
     private void handleListFiles() throws Exception {
         String path = ctChannel.readUTF();
+        if (path.isEmpty() && supportsDesktop()) {
+            ctChannel.writeInt(ControllerIdentifiers.DESKTOP_VERSION);
+            return;
+        }
         if (!pathAllowed(path)) {
             ctChannel.writeInt(-1);
             return;

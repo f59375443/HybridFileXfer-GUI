@@ -15,13 +15,19 @@ public final class SharedFolder {
     public final Path root;
 
     public SharedFolder(Path directory) throws IOException {
-        if (!directory.isAbsolute() || directory.normalize().getParent() == null) {
+        this(directory, false);
+    }
+
+    // An explicit selection may contain individual files at a drive root.
+    // This scope is used only by the local reader, never by phone commands.
+    SharedFolder(Path directory, boolean selection) throws IOException {
+        if (!directory.isAbsolute() || (!selection && directory.normalize().getParent() == null)) {
             throw new IOException("请选择一个具体的共享文件夹。");
         }
         // Check the user's selection before toRealPath can resolve a link to a different folder.
         if (!ordinary(directory)) throw new IOException("请选择实际的共享文件夹，不能选择链接。");
         root = directory.toRealPath();
-        if (root.getParent() == null || !Files.isDirectory(root)) throw new IOException("请选择一个有效的共享目录。");
+        if ((!selection && root.getParent() == null) || !Files.isDirectory(root)) throw new IOException("请选择一个有效的共享目录。");
         // Windows ACL preflight can disagree with real directory access. Open the directory;
         // check creation permissions on actual receives so read-only sources can still send.
         try (DirectoryStream<Path> ignored = Files.newDirectoryStream(root)) {

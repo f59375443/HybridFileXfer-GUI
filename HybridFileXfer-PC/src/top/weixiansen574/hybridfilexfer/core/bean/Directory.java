@@ -134,6 +134,10 @@ public class Directory {
         for (String seg : segments) {
             if (seg.isEmpty()) continue;
             String sanitized = seg.replaceAll("[\\\\:*?\"<>|]", "_");
+            // Map before reserving sibling names so collisions are numbered as usual.
+            if (remote.fileSystem == FILE_SYSTEM_WINDOWS && (sanitized.endsWith(".") || sanitized.endsWith(" "))) {
+                sanitized = sanitized.replaceFirst("[. ]+\\z", "_");
+            }
             sanitizedSegments.add(sanitized);
         }
         // 用远程系统的分隔符拼接

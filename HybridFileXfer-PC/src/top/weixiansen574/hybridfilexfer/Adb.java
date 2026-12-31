@@ -9,17 +9,25 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /** Only invoke adb with an argument vector. No command interpreter or shell interpolation. */
-public class Adb {
+public class Adb implements AutoCloseable {
     private static final String PACKAGE = "top.weixiansen574.hybridfilexfer";
     private static final String LOCAL_ACTIVITY = PACKAGE + ".local/" + PACKAGE + ".MainActivity";
     private final String executable;
+    private final AdbServer server;
+    private volatile boolean closed;
+    private volatile Process client;
 
     public Adb() {
         this(findExecutable());
     }
 
     Adb(String executable) {
+        this(executable, new AdbServer(executable, AdbServer.configuredPort()));
+    }
+
+    Adb(String executable, AdbServer server) {
         this.executable = executable;
+        this.server = server;
     }
 
     private static String findExecutable() {
@@ -125,11 +133,16 @@ public class Adb {
         }
     }
 
-    String run(String... args) throws IOException, InterruptedException {
+    synchronized String run(String... args) throws IOException, InterruptedException {
+        if (closed) throw new IOException("ADB 已关闭");
         List<String> command = new ArrayList<>();
         command.add(executable);
+        if (!"version".equals(args[0])) server.options(command);
+        if (closed) throw new IOException("ADB 已关闭");
         command.addAll(Arrays.asList(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        client = process;
+        if (closed) process.destroyForcibly();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         Thread reader = new Thread(() -> {
             try (InputStream stream = process.getInputStream()) {
@@ -150,6 +163,16 @@ public class Adb {
             return output;
         } finally {
             if (process.isAlive()) process.destroyForcibly();
+            client = null;
+        }
+    }
+
+    @Override public void close() {
+        closed = true;
+        Process scan = client;
+        if (scan != null && scan.isAlive()) scan.destroyForcibly();
+        synchronized (this) {
+            server.close();
         }
     }
 }

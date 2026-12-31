@@ -156,4 +156,15 @@
     <string name="directory_not_ready">フォルダの読み込みを待つか、更新してからもう一度お試しください。</string>
     <string name="stop_transfer">転送を停止</string>
     <string name="stop_transfer_message">接続を切断して転送を停止しますか？ 完了したファイルは保持されます。未完了のファイルは .part として残る場合があり、転送の再開はできません。</string>
+
+    <string name="desktop_request">PC からファイルを選択しますか？</string>
+    <string name="desktop_scope">接続中の PC は下のフォルダとその配下を参照し、ファイルを読み込んだり追加したりできます。ウィンドウを閉じるか切断すると共有を終了します。信頼できる PC のみ許可してください。</string>
+    <string name="desktop_change">別のフォルダを選択</string>
+    <string name="desktop_allow">今回だけ許可</string>
+    <string name="desktop_inbox">既定のフォルダを使用</string>
+    <string name="desktop_parent">一つ上へ</string>
+    <string name="desktop_unavailable">このフォルダを開けません。別の場所を選択してください。</string>
+    <string name="desktop_busy">PC で転送中です。切断すると停止します。</string>
+    <string name="desktop_stop">PC との共有を停止\n%1$s</string>
+    <string name="desktop_failed">転送に失敗しました。タップして共有を停止\n%1$s</string>
 </resources>

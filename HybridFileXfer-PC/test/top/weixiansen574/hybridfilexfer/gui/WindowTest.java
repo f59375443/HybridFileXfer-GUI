@@ -22,6 +22,7 @@ public final class WindowTest {
         volatile String devices = "first unauthorized";
         final int port;
         volatile int removed;
+        volatile int closed;
 
         Phones(int port) { this.port = port; }
         @Override public List<Device> devices() {
@@ -32,6 +33,11 @@ public final class WindowTest {
             return port;
         }
         @Override public void launch(String id) { throw new AssertionError("Unexpected launch"); }
+        @Override public void close() {
+            assert removed == 2;
+            super.close();
+            closed++;
+        }
         @Override public void removeForward(String id, int local, int remote) {
             assert "second".equals(id) && local == port && remote == 5740;
             removed++;
@@ -121,6 +127,7 @@ public final class WindowTest {
             } finally {
                 edt(() -> { app.dispose(); return null; });
             }
+            until(() -> phones.closed == 1);
         }
         System.out.println("Hidden window: authorization, LAN input, multi-device choice, connect, stop and reconnect passed");
     }

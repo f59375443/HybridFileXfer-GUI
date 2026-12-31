@@ -19,6 +19,41 @@ public class JdkHFXClient extends HFXClient {
 
     private final SharedFolder folder;
     private final int forwardedPort;
+    private DesktopControl desktop;
+    private SharedFolder selection;
+
+    public DesktopControl enableDesktopControl() {
+        if (folder == null || desktop != null) throw new IllegalStateException();
+        return desktop = new DesktopControl();
+    }
+
+    @Override protected boolean supportsDesktop() { return desktop != null; }
+
+    @Override protected boolean handleDesktop(short state) throws IOException {
+        if (desktop == null) return super.handleDesktop(state);
+        return desktop.poll(state, ctChannel, this);
+    }
+
+    boolean sendSelection(List<RemoteFile> files, SharedFolder source, Directory target) throws IOException {
+        callBack.onSending();
+        selection = source;
+        try {
+            return sendFiles(files, new Directory(source.root.toString(), Directory.getCurrentFileSystem()), target, callBack);
+        } finally {
+            selection = null;
+        }
+    }
+
+    @Override protected String readErrorForPeer(String message) {
+        // A desktop selection can live outside the shared folder. Local I/O
+        // exceptions often include its absolute source path.
+        return selection == null ? message : "电脑端读取所选文件失败。";
+    }
+
+    boolean receiveSelection() throws IOException {
+        callBack.onReceiving();
+        return receiveFiles(callBack);
+    }
 
     public JdkHFXClient(String serverControllerAddress, int serverPort, String homeDir) {
         super(serverControllerAddress, serverPort, homeDir);
@@ -98,6 +133,7 @@ public class JdkHFXClient extends HFXClient {
 
     @Override
     protected ReadFileCall createReadFileCall(LinkedBlockingDeque<ByteBuffer> buffers, List<RemoteFile> files, Directory localDir, Directory remoteDir, int operateThreadCount) {
-        return new JdkReadFileCall(buffers, files, localDir, remoteDir, operateThreadCount, folder);
+        return new JdkReadFileCall(buffers, files, localDir, remoteDir, operateThreadCount,
+                selection == null ? folder : selection);
     }
 }

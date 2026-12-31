@@ -6,6 +6,7 @@ import top.weixiansen574.hybridfilexfer.core.bean.TrafficInfo;
 import top.weixiansen574.hybridfilexfer.core.callback.ClientCallBack;
 import top.weixiansen574.hybridfilexfer.core.callback.ConnectServerCallback;
 import top.weixiansen574.hybridfilexfer.jdkcore.JdkHFXClient;
+import top.weixiansen574.hybridfilexfer.jdkcore.DesktopControl;
 import top.weixiansen574.hybridfilexfer.jdkcore.SharedFolder;
 
 import java.io.EOFException;
@@ -39,6 +40,7 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
     private volatile boolean cancelled;
     private volatile String problem;
     volatile boolean connected, transferring, done;
+    volatile DesktopControl desktop;
     volatile String title = "正在准备连接", detail = "", channels = "", file = "", speed = "";
     volatile boolean failed;
 
@@ -161,7 +163,10 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
             try (JdkHFXClient client = new JdkHFXClient(address, port, share, forwarded)) {
                 if (handshake(client)) {
                     if (!connected) throw new IOException("握手超时");
-                    if (!cancelled) client.start(this);
+                    if (!cancelled) {
+                        desktop = client.enableDesktopControl();
+                        client.start(this);
+                    }
                     return;
                 }
             }

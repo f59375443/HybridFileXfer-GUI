@@ -99,9 +99,7 @@ public class ConnectionScreenTest {
             MainActivity activity = controller.get();
             assertTrue(activity.findViewById(R.id.start_server).isEnabled());
             assertFalse(activity.findViewById(R.id.to_transfer).isEnabled());
-            if (BuildConfig.APPLICATION_ID.endsWith(".local")) {
-                assertEquals("多轨快传·本地版", activity.getString(R.string.app_name));
-            }
+            assertEquals("多轨快传", activity.getString(R.string.app_name));
         }
     }
 

@@ -88,7 +88,7 @@ public abstract class HFXService {
             Throwable cause = e.getCause();
             String ex = cause != null ? cause.toString() : e.toString();
             ctChannel.writeBoolean(false);
-            ctChannel.writeUTF(ex);
+            ctChannel.writeUTF(readErrorForPeer(ex));
             callback.onReadFileError(ex);
             return true;
         }
@@ -96,6 +96,8 @@ public abstract class HFXService {
         callback.onComplete(true,totalUploadTraffic, System.currentTimeMillis() - startTime);
         return true;
     }
+
+    protected String readErrorForPeer(String message) { return message; }
 
     protected boolean receiveFiles(TransferFileCallback callback) throws IOException {
         WriteFileCall writeFileCall = createWriteFileCall(buffers, connections.size());

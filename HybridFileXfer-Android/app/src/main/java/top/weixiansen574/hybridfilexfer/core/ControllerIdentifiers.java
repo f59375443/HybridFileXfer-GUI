@@ -8,6 +8,16 @@ public class ControllerIdentifiers {
     public static final short REQUEST_RECEIVE = 10;
     public static final short REQUEST_SEND = 11;
 
+    // Optional GUI extension. Only a LIST_FILES("") probe may return this sentinel.
+    public static final int DESKTOP_VERSION = -57401;
+    public static final short DESKTOP_LOCKED = 20;
+    public static final short DESKTOP_WAITING = 21;
+    public static final short DESKTOP_SHARED = 22;
+    public static final short DESKTOP_IDLE = 23;
+    public static final short REQUEST_ACCESS = 24;
+    public static final short RELEASE_ACCESS = 25;
+    public static final int MAX_DESKTOP_FILES = 100000;
+
     //就让魔法打败魔法吧！
     /**
      * 禁止转载应用到酷安

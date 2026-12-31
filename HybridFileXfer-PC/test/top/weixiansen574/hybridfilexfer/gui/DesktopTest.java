@@ -26,6 +26,7 @@ public final class DesktopTest {
         relativePaths(output);
         partialWrites();
         System.out.println("ADB, IP, saved preferences, short writes and speed tests passed");
+        SwingUtilities.invokeAndWait(DesktopApp::style);
         ProtocolTest.run(output);
         SwingUtilities.invokeAndWait(() -> {
             try { render(output); } catch (IOException e) { throw new RuntimeException(e); }
@@ -98,6 +99,11 @@ public final class DesktopTest {
             }
         }
         Directory current = new Directory(root.toString(), Directory.getCurrentFileSystem());
+        Directory windows = new Directory("D:\\Share", Directory.FILE_SYSTEM_WINDOWS);
+        assert current.generateTransferPath(root.resolve("文件夹./备忘录.").toString(), windows)
+                .equals("D:\\Share\\文件夹_\\备忘录_");
+        assert current.generateTransferPath(root.resolve("文件夹./.nomedia").toString(), destination)
+                .equals("/phone/文件夹./.nomedia");
         try {
             current.generateTransferPath(root.resolveSibling("MyShare-other/file").toString(), destination);
             throw new AssertionError("A sibling path was sent as a relative path");
@@ -124,7 +130,6 @@ public final class DesktopTest {
     }
 
     private static void render(Path output) throws IOException {
-        DesktopApp.style();
         DesktopPanel panel = new DesktopPanel();
         panel.setFolder("D:\\Downloads\\多轨快传");
         panel.deviceHint();
@@ -144,7 +149,13 @@ public final class DesktopTest {
         panel.chooseMode(true);
         panel.deviceHint();
         panel.lock(true);
-        panel.hint.setText("向手机发送前，请检查目标目录中的同名文件。");
+        panel.hint.setText("点击“选择文件”，在手机上允许本次共享。");
+        panel.files.setVisible(true);
+        panel.status("已连接", Artwork.MINT);
+        panel.button("断开连接", false);
+        panel.showProgress(true, false, "已连接", "在电脑点“选择文件”即可收发，也可以在手机点“传输文件”。",
+                "USB_ADB  +  wlan0", "", "");
+        image(panel, output, "connected", 874, 548);
         panel.status("传输中", Artwork.MINT);
         panel.button("断开连接", false);
         panel.showProgress(true, false, "正在传输", "手机 → 电脑", "USB_ADB  +  wlan0",
@@ -153,13 +164,13 @@ public final class DesktopTest {
         ImageIO.write(Artwork.logo(256), "png", output.resolve("icon.png").toFile());
     }
 
-    private static void image(JPanel panel, Path output, String name, int width, int height) throws IOException {
+    static void image(JPanel panel, Path output, String name, int width, int height) throws IOException {
         panel.setSize(width, height);
         layout(panel);
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        panel.printAll(g);
+        panel.paint(g);
         g.dispose();
         ImageIO.write(image, "png", output.resolve(name + ".png").toFile());
     }

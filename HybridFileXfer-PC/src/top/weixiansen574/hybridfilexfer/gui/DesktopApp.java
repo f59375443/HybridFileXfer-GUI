@@ -28,7 +28,10 @@ public final class DesktopApp {
     private final Timer discovery = new Timer(3000, e -> scan());
     private final Timer updates = new Timer(180, e -> update());
     private ConnectionSession session;
+    private JDialog fileWindow;
+    private FilePanel filePanel;
     private boolean scanning, changing, closing, stopping, saved;
+    private boolean disposed;
     private String deviceSnapshot = null;
     private String lastScanError = null;
     private String saveError;
@@ -104,6 +107,7 @@ public final class DesktopApp {
         view.open.addActionListener(e -> openDirectory());
         view.refresh.addActionListener(e -> scan());
         view.history.addActionListener(e -> history());
+        view.files.addActionListener(e -> chooseFiles());
         view.phones.addActionListener(e -> {
             if (!busy() && !changing && view.usb.isSelected()) view.deviceHint();
         });
@@ -149,14 +153,14 @@ public final class DesktopApp {
     private boolean busy() { return updates.isRunning(); }
 
     private void scan() {
-        if (scanning || busy() || !view.usb.isSelected() || view.phones.isPopupVisible()) return;
+        if (disposed || scanning || busy() || !view.usb.isSelected() || view.phones.isPopupVisible()) return;
         scanning = true;
         view.refresh.setEnabled(false);
         new SwingWorker<List<Adb.Device>, Void>() {
             @Override protected List<Adb.Device> doInBackground() throws Exception { return adb.devices(); }
             @Override protected void done() {
                 scanning = false;
-                if (busy()) return;
+                if (disposed || busy()) return;
                 view.refresh.setEnabled(true);
                 if (!view.usb.isSelected() || view.phones.isPopupVisible()) return;
                 try {
@@ -213,11 +217,24 @@ public final class DesktopApp {
             if (!settings.usb) settings.address = view.ip.getText().trim();
             try { settings.save(); }
             catch (IOException e) { saveError = "偏好设置保存失败，" + e.getMessage(); }
-            view.hint.setText("向手机发送前，请检查目标目录中的同名文件。");
+            view.hint.setText("若要在电脑选择文件，请将两端更新至新版。");
             view.button("断开连接", false);
         }
+        boolean picker = live && session.desktop != null && session.desktop.supported();
+        if (picker != view.files.isVisible()) {
+            view.files.setVisible(picker);
+            window.getRootPane().setDefaultButton(picker ? view.files : view.action);
+            if (picker) view.hint.setText("点击“选择文件”，在手机上允许本次共享。");
+        }
+        view.files.setEnabled(!stopping && (!active || fileWindow != null));
+        if (fileWindow != null) {
+            if (done || stopping) closeFiles();
+            else filePanel.update(session);
+        }
         if (!stopping || done) {
-            view.showProgress(live, session.failed, session.title, session.detail,
+            String detail = picker && "已连接".equals(session.title)
+                    ? "在电脑点“选择文件”即可收发，也可以在手机点“传输文件”。" : session.detail;
+            view.showProgress(live, session.failed, session.title, detail,
                     live ? session.channels : "", active ? session.speed : "", active ? session.file : "");
             if (live) view.status(active ? "传输中" : "已连接", MINT);
         }
@@ -233,6 +250,41 @@ public final class DesktopApp {
                 discovery.start();
             } else validateIp();
         }
+    }
+
+    private void chooseFiles() {
+        if (fileWindow != null) {
+            fileWindow.toFront();
+            return;
+        }
+        if (stopping || session == null || session.done || session.transferring
+                || session.desktop == null || !session.desktop.supported()) return;
+        fileWindow = new JDialog(window, "选择文件 · 多轨快传", false);
+        fileWindow.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        fileWindow.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent e) {
+                if (!session.desktop.idle() || session.transferring) {
+                    JOptionPane.showMessageDialog(fileWindow, "请等当前操作完成。要中止传输，可在主窗口断开连接。");
+                    return;
+                }
+                closeFiles();
+            }
+        });
+        session.desktop.open();
+        filePanel = new FilePanel(session.desktop, directory);
+        filePanel.update(session);
+        fileWindow.setContentPane(filePanel);
+        fileWindow.setMinimumSize(new Dimension(620, 425));
+        fileWindow.pack();
+        fileWindow.setLocationRelativeTo(window);
+        fileWindow.setVisible(true);
+    }
+
+    private void closeFiles() {
+        session.desktop.close();
+        fileWindow.dispose();
+        fileWindow = null;
+        filePanel = null;
     }
 
     private void stop(boolean closeWindow) {
@@ -297,8 +349,15 @@ public final class DesktopApp {
     }
 
     void dispose() {
+        if (disposed) return;
+        disposed = true;
         discovery.stop();
         updates.stop();
         window.dispose();
+        // A final device scan may still be running. Do not block Swing, but keep
+        // the launcher alive until the owned ADB process has released its files.
+        Thread cleanup = new Thread(adb::close, "adb-cleanup");
+        cleanup.setDaemon(false);
+        cleanup.start();
     }
 }

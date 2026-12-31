@@ -42,6 +42,7 @@ import top.weixiansen574.async.BackstageTask;
 import top.weixiansen574.hybridfilexfer.aidl.IIOService;
 import top.weixiansen574.hybridfilexfer.core.bean.ServerNetInterface;
 import top.weixiansen574.hybridfilexfer.droidcore.HFXServer;
+import top.weixiansen574.hybridfilexfer.droidcore.DesktopAccess;
 import top.weixiansen574.hybridfilexfer.droidcore.StartServerTask;
 import top.weixiansen574.hybridfilexfer.droidcore.callback.StartServerCallback;
 import top.weixiansen574.hybridfilexfer.listadapter.NetCardsAdapter;
@@ -62,6 +63,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private ServiceConnection binding;
     private boolean isShizuku;
     private HFXServer server;
+    private DesktopAccess desktop;
+    private DesktopShareDialog sharing;
+    private boolean foreground;
     private Config config;
 
     @Override
@@ -124,6 +128,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             else disconnect(true);
         } else if (id == R.id.to_transfer) {
             if (server != null && HFXServer.instance == server) {
+                if (desktop != null && desktop.root() != null) {
+                    desktop.revoke(desktop.request());
+                    return;
+                }
                 startActivityForResult(new Intent(context, TransferActivity.class), REQUEST_CODE_TRANSFER);
             }
         } else if (binding == null) {
@@ -233,6 +241,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private void startListening(IIOService io, List<ServerNetInterface> selected) {
         HFXServer current = new HFXServer(io);
         server = current;
+        desktop = current.enableDesktopControl(() -> runOnUiThread(() -> {
+            if (server == current) showDesktopAccess();
+        }));
         StartServerCallback callback = new StartServerCallback() {
             @Override
             public void onBindFailed(int port) {
@@ -284,6 +295,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 if (server != current) return;
                 toTransfer.setEnabled(true);
                 HFXServer.instance = current;
+                showDesktopAccess();
                 config.setLastInterfaces(netCardsAdapter.selectedNames());
                 startServerBtn.setText(R.string.duan_kai_lian_jie);
             }
@@ -562,7 +574,40 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 .show();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        showDesktopAccess();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        super.onPause();
+    }
+
+    private void showDesktopAccess() {
+        if (desktop == null || server == null || HFXServer.instance != server || isFinishing() || isDestroyed()) return;
+        // A release and another request may both arrive before the main queue runs.
+        if (sharing != null && (!desktop.pending() || !sharing.matches(desktop))) dismissSharing();
+        if (foreground && desktop.pending() && sharing == null) {
+            sharing = new DesktopShareDialog(this, desktop, this::showDesktopAccess);
+        }
+        String scope = desktop.root();
+        toTransfer.setEnabled(!desktop.pending() && !desktop.transferring());
+        if (scope == null) toTransfer.setText(R.string.transfer_files);
+        else if (desktop.transferring()) toTransfer.setText(R.string.desktop_busy);
+        else toTransfer.setText(getString(desktop.failed() ? R.string.desktop_failed : R.string.desktop_stop, scope));
+    }
+
+    private void dismissSharing() {
+        if (sharing != null) sharing.dismiss();
+        sharing = null;
+    }
+
     private void changeToStartState() {
+        dismissSharing();
+        desktop = null;
+        toTransfer.setText(R.string.transfer_files);
         if (HFXServer.instance == server) HFXServer.instance = null;
         server = null;
         unbindService();
@@ -580,6 +625,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
         if (HFXServer.instance == previous) HFXServer.instance = null;
         server = null; // Ignore callbacks already queued by the old connection.
+        dismissSharing();
+        desktop = null;
         startServerBtn.setEnabled(false);
         toTransfer.setEnabled(false);
         previous.disconnect(new BackstageTask.BaseEventHandler() {
@@ -612,6 +659,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
     @Override
     protected void onDestroy() {
+        dismissSharing();
+        desktop = null;
         HFXServer previous = server;
         server = null;
         if (HFXServer.instance == previous) HFXServer.instance = null;

@@ -4,6 +4,7 @@ import top.weixiansen574.hybridfilexfer.Adb;
 import top.weixiansen574.hybridfilexfer.core.FileBlock;
 import top.weixiansen574.hybridfilexfer.core.TransferConnection;
 import top.weixiansen574.hybridfilexfer.core.bean.Directory;
+import top.weixiansen574.hybridfilexfer.jdkcore.DesktopControl.Upload;
 import top.weixiansen574.hybridfilexfer.jdkcore.JdkWriteFileCall;
 
 import java.io.*;
@@ -44,6 +45,7 @@ final class ProtocolTest {
                         await(() -> session.connected);
                         assert "USB_ADB  +  wlan0".equals(session.channels);
                         browse(control, root);
+                        desktopWindow(control, session, output);
                         transfer(control, usb, wifi, root);
                         control.out.writeShort(SHUTDOWN);
                         await(() -> session.done);
@@ -174,6 +176,80 @@ final class ProtocolTest {
                 }
             } finally { if (!session.done) session.cancel(); }
         }
+    }
+
+    private static void desktopWindow(Wire control, ConnectionSession session, Path output) throws Exception {
+        control.out.writeShort(LIST_FILES);
+        control.text("");
+        assert control.in.readInt() == DESKTOP_VERSION;
+        control.out.writeShort(DESKTOP_LOCKED);
+        assert control.in.readShort() == DESKTOP_IDLE;
+        assert session.desktop.supported();
+        session.desktop.open();
+        control.out.writeShort(DESKTOP_LOCKED);
+        assert control.in.readShort() == REQUEST_ACCESS;
+        control.out.writeShort(DESKTOP_WAITING);
+        assert control.in.readShort() == DESKTOP_IDLE;
+        FilePanel[] ui = new FilePanel[1];
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            ui[0] = new FilePanel(session.desktop, Paths.get("D:\\Downloads\\多轨快传"));
+            ui[0].update(session);
+            try { DesktopTest.image(ui[0], output, "permission", 738, 492); }
+            catch (IOException e) { throw new RuntimeException(e); }
+        });
+        control.out.writeShort(DESKTOP_SHARED);
+        assert control.in.readShort() == LIST_FILES && control.text().isEmpty();
+        String[] names = {"旅行照片", "项目文档", "海边日落.jpg", "作品集.pdf", "视频剪辑.mp4", "说明.txt"};
+        control.out.writeInt(names.length);
+        control.text("/storage/emulated/0/Download/多轨快传");
+        control.out.writeInt(Directory.FILE_SYSTEM_UNIX);
+        for (int i = 0; i < names.length; i++) {
+            control.text(names[i]);
+            control.out.writeLong(MODIFIED + i * 3600000);
+            control.out.writeLong(new long[]{0, 0, 4211057, 1701408, 118257042, 3206}[i]);
+            control.out.writeBoolean(i < 2);
+        }
+        await(() -> session.desktop.listing() != null && session.desktop.idle());
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            FilePanel panel = ui[0];
+            panel.update(session);
+            assert panel.table.getRowCount() == 6;
+            panel.table.setRowSelectionInterval(2, 3);
+            try { DesktopTest.image(panel, output, "picker", 738, 492); }
+            catch (IOException e) { throw new RuntimeException(e); }
+            assert panel.table.getSelectedRowCount() == 2;
+        });
+        session.desktop.close();
+        control.out.writeShort(DESKTOP_SHARED);
+        assert control.in.readShort() == RELEASE_ACCESS;
+        control.out.writeShort(DESKTOP_LOCKED);
+        assert control.in.readShort() == DESKTOP_IDLE;
+        assert session.desktop.listing() == null;
+
+        // The phone can revoke access between records. Discard the partial
+        // result and continue with the same control and data connections.
+        session.desktop.open();
+        control.out.writeShort(DESKTOP_LOCKED);
+        assert control.in.readShort() == REQUEST_ACCESS;
+        control.out.writeShort(DESKTOP_SHARED);
+        assert control.in.readShort() == LIST_FILES && control.text().isEmpty();
+        control.out.writeInt(2);
+        control.text("/phone");
+        control.out.writeInt(Directory.FILE_SYSTEM_UNIX);
+        control.text("first.txt");
+        control.out.writeLong(MODIFIED);
+        control.out.writeLong(3);
+        control.out.writeBoolean(false);
+        control.text("");
+        control.out.writeShort(DESKTOP_LOCKED);
+        assert control.in.readShort() == DESKTOP_IDLE;
+        assert session.desktop.listing() == null && !session.desktop.error().isEmpty();
+        session.desktop.open();
+        control.out.writeShort(DESKTOP_LOCKED);
+        assert control.in.readShort() == REQUEST_ACCESS;
+        session.desktop.close();
+        control.out.writeShort(DESKTOP_WAITING);
+        assert control.in.readShort() == RELEASE_ACCESS;
     }
 
     private static void browse(Wire control, Path root) throws Exception {
@@ -345,7 +421,7 @@ final class ProtocolTest {
 
     private static void badTransfers(Path root) throws Exception {
         try (ServerSocket phone = listener()) {
-            for (String scenario : new String[]{"source", "incomplete", "duplicate", "changed", "short", "remote",
+            for (String scenario : new String[]{"selection", "source", "incomplete", "duplicate", "changed", "short", "remote",
                     "lost", "disk", "exact"}) {
                 ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, phone.getLocalPort(), 5000);
                 session.start();
@@ -356,7 +432,55 @@ final class ProtocolTest {
                         control.finish(root);
                         await(() -> session.connected);
                         String path = root.resolve(scenario + ".bin").toString();
-                        if (scenario.equals("source")) {
+                        if (scenario.equals("selection")) {
+                            // The user selected a file outside the share. Move it between
+                            // the local check and the phone accepting the request.
+                            Path privateDir = Files.createDirectories(root.resolveSibling("private-folder")).toRealPath();
+                            Path picked = Files.write(privateDir.resolve("move-me.dat"), new byte[]{1, 2});
+                            control.out.writeShort(DESKTOP_LOCKED);
+                            assert control.in.readShort() == DESKTOP_IDLE;
+                            session.desktop.open();
+                            control.out.writeShort(DESKTOP_LOCKED);
+                            assert control.in.readShort() == REQUEST_ACCESS;
+                            control.out.writeShort(DESKTOP_SHARED);
+                            assert control.in.readShort() == LIST_FILES && control.text().isEmpty();
+                            control.out.writeInt(0);
+                            control.text("/phone");
+                            control.out.writeInt(Directory.FILE_SYSTEM_UNIX);
+                            await(() -> session.desktop.listing() != null && session.desktop.idle());
+                            // File -> folder during confirmation. A changed item cancels
+                            // the whole selection before any request reaches the phone.
+                            Upload before = new Upload(new File[]{picked.toFile()});
+                            assert before.folderCount() == 0;
+                            Path backup = Files.move(picked, privateDir.resolve("backup"));
+                            Files.createDirectory(picked);
+                            Files.write(picked.resolve("unselected"), new byte[]{9});
+                            assert session.desktop.submitUpload(session.desktop.listing(), before);
+                            control.out.writeShort(DESKTOP_SHARED);
+                            assert control.in.readShort() == DESKTOP_IDLE;
+                            await(() -> session.desktop.idle() && !session.desktop.error().isEmpty());
+                            // Folder -> file after submission must be rejected too.
+                            Upload folder = new Upload(new File[]{picked.toFile()});
+                            assert folder.folderCount() == 1;
+                            assert session.desktop.submitUpload(session.desktop.listing(), folder);
+                            Files.move(picked, privateDir.resolve("archived-folder"));
+                            Files.move(backup, picked);
+                            control.out.writeShort(DESKTOP_SHARED);
+                            assert control.in.readShort() == DESKTOP_IDLE;
+                            await(() -> session.desktop.idle() && !session.desktop.error().isEmpty());
+                            assert session.desktop.upload(session.desktop.listing(), new File[]{picked.toFile()});
+                            control.out.writeShort(DESKTOP_SHARED);
+                            assert control.in.readShort() == REQUEST_RECEIVE && control.text().equals("/phone");
+                            Files.move(picked, picked.resolveSibling("moved.dat"), StandardCopyOption.REPLACE_EXISTING);
+                            control.out.writeBoolean(true);
+                            assert track.in.readShort() == END_OF_READ_ERROR;
+                            control.out.writeBoolean(true);
+                            assert !control.in.readBoolean();
+                            String error = control.text();
+                            assert !error.isEmpty() && !error.contains("private-folder") && !error.contains("move-me.dat");
+                            await(() -> session.history().contains(picked.toString()));
+                            control.out.writeShort(SHUTDOWN);
+                        } else if (scenario.equals("source")) {
                             control.out.writeShort(REQUEST_SEND);
                             control.out.writeInt(1);
                             control.text(path);
@@ -419,7 +543,7 @@ final class ProtocolTest {
                             assert session.detail.contains("传输中断") && !session.history().contains("写入文件失败");
                         }
                         if (scenario.equals("disk")) assert session.detail.contains("写入文件失败") : session.history();
-                        if (scenario.equals("source") || scenario.equals("remote")) {
+                        if (scenario.equals("selection") || scenario.equals("source") || scenario.equals("remote")) {
                             assert !session.failed && session.title.equals("手机已断开连接") : session.history();
                             assert session.history().contains("读取文件失败") : session.history();
                         } else assert session.failed != scenario.equals("exact") : scenario;

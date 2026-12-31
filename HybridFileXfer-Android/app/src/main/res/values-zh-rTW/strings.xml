@@ -155,4 +155,15 @@
     <string name="directory_not_ready">請等資料夾載入完成，或重新整理後再試。</string>
     <string name="stop_transfer">停止傳輸</string>
     <string name="stop_transfer_message">要中斷連線並停止本次傳輸嗎？已完成的檔案會保留。未完成的檔案可能留下 .part 暫存檔，無法續傳。</string>
+
+    <string name="desktop_request">允許電腦選取檔案？</string>
+    <string name="desktop_scope">僅允許已連線的電腦瀏覽、讀取和存入下方資料夾及其子資料夾。關閉電腦選取視窗或中斷連線後自動停止共用。請確認電腦可信。</string>
+    <string name="desktop_change">選取其他資料夾</string>
+    <string name="desktop_allow">允許本次共用</string>
+    <string name="desktop_inbox">使用預設資料夾</string>
+    <string name="desktop_parent">上一層</string>
+    <string name="desktop_unavailable">無法開啟資料夾，請選擇其他位置。</string>
+    <string name="desktop_busy">電腦正在傳輸，中斷連線可停止</string>
+    <string name="desktop_stop">停止與電腦共用\n%1$s</string>
+    <string name="desktop_failed">傳輸失敗，點選以停止共用\n%1$s</string>
 </resources>

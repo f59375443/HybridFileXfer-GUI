@@ -58,11 +58,24 @@ public class FileListingTest {
         assertEquals("/receive/example", root.generateTransferPath("/example", phone));
     }
 
+    @Test public void onlyWindowsTargetsNeedSafeTrailingCharacters() {
+        Directory source = new Directory("/sd", Directory.FILE_SYSTEM_UNIX);
+        Directory windows = new Directory("D:\\Share", Directory.FILE_SYSTEM_WINDOWS);
+        Directory phone = new Directory("/receive", Directory.FILE_SYSTEM_UNIX);
+        assertEquals("D:\\Share\\文件夹_\\备忘录_", source.generateTransferPath("/sd/文件夹./备忘录 ", windows));
+        assertEquals("D:\\Share\\a.b_", source.generateTransferPath("/sd/a.b. .", windows));
+        assertEquals("D:\\Share\\_", source.generateTransferPath("/sd/...", windows));
+        assertEquals("D:\\Share\\.nomedia", source.generateTransferPath("/sd/.nomedia", windows));
+        assertEquals("/receive/文件夹./备忘录 ", source.generateTransferPath("/sd/文件夹./备忘录 ", phone));
+        assertThrows(IllegalArgumentException.class, () -> source.generateTransferPath("/sd/../file", windows));
+    }
+
     @Test public void mappedSiblingsKeepSeparateTreesOnWindows() throws Exception {
         Directory source = new Directory("/sd", Directory.FILE_SYSTEM_UNIX);
         Directory pc = new Directory("D:\\Share", Directory.FILE_SYSTEM_WINDOWS);
         List<RemoteFile> selected = new ArrayList<>();
-        for (String name : new String[]{"10:30", "10_30 (1)", "10_30", "Pictures", "PICTURES"}) {
+        for (String name : new String[]{"10:30", "10_30 (1)", "10_30", "Pictures", "PICTURES",
+                "备忘录.", "备忘录 ", "备忘录_"}) {
             selected.add(new RemoteFile(name, "/sd/" + name, 1, 0, true));
         }
         ReadFileCall sender = new ReadFileCall(new LinkedBlockingDeque<>(), selected, source, pc, 1) {
@@ -75,7 +88,8 @@ public class FileListingTest {
             @Override protected void closeFile() { throw new AssertionError(); }
         };
         sender.call();
-        for (String name : new String[]{"10_30", "10_30 (1)", "10_30 (2)", "Pictures", "PICTURES (1)"}) {
+        for (String name : new String[]{"10_30", "10_30 (1)", "10_30 (2)", "Pictures", "PICTURES (1)",
+                "备忘录_", "备忘录_ (1)", "备忘录_ (2)"}) {
             assertEquals(pc.path + name, sender.takeBlock().path);
             assertEquals(pc.path + name + "\\child", sender.takeBlock().path);
         }

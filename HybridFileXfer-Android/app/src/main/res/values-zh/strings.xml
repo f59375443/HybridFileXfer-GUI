@@ -155,4 +155,15 @@
     <string name="directory_not_ready">请等文件夹加载完成，或刷新后再试。</string>
     <string name="stop_transfer">停止传输</string>
     <string name="stop_transfer_message">要断开连接并停止本次传输吗？已完成的文件会保留。未完成的文件可能留下 .part 临时文件，无法续传。</string>
+
+    <string name="desktop_request">允许电脑选文件？</string>
+    <string name="desktop_scope">仅允许已连接的电脑浏览、读取和存入下方文件夹及其子目录。关闭电脑选文件窗口或断开连接后自动停止共享。请确认电脑可信。</string>
+    <string name="desktop_change">选择其他文件夹</string>
+    <string name="desktop_allow">允许本次共享</string>
+    <string name="desktop_inbox">使用默认文件夹</string>
+    <string name="desktop_parent">上一级</string>
+    <string name="desktop_unavailable">无法打开此文件夹，请选择其他位置。</string>
+    <string name="desktop_busy">电脑正在传输，断开连接可中止</string>
+    <string name="desktop_stop">停止电脑共享\n%1$s</string>
+    <string name="desktop_failed">传输失败，点此停止共享\n%1$s</string>
 </resources>

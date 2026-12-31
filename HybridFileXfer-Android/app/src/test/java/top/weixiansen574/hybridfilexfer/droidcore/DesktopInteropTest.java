@@ -54,7 +54,134 @@ public class DesktopInteropTest {
         }));
     }
 
+    private interface Condition { boolean ready() throws Exception; }
+
+    private static void await(Condition condition) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        while (!condition.ready()) {
+            if (System.nanoTime() >= end) fail("Timed out waiting for desktop action");
+            Thread.sleep(25);
+        }
+    }
+
+    private static Object invoke(Object target, String method, Object... args) throws Exception {
+        for (java.lang.reflect.Method m : target.getClass().getMethods()) {
+            if (m.getName().equals(method) && m.getParameterCount() == args.length) return m.invoke(target, args);
+        }
+        throw new NoSuchMethodException(method);
+    }
+
+    private static List<?> entries(Object listing) throws Exception {
+        return (List<?>) listing.getClass().getField("files").get(listing);
+    }
+
+    private void selectFromDesktop(HFXServer server, DesktopAccess access, Object picker, File pc,
+                                   byte[] bytes, List<String> events) throws Exception {
+        File outside = folder.newFolder("selected-outside-share");
+        File source = new File(outside, "原图.bin");
+        Files.write(source.toPath(), bytes);
+        Files.write(new File(outside, "private.txt").toPath(), new byte[]{8});
+        File tree = new File(outside, "相册");
+        assertTrue(new File(tree, "空目录").mkdirs());
+        Files.write(new File(tree, "001.txt").toPath(), new byte[]{3, 5, 7});
+        File scope = folder.newFolder("allowed");
+        File sub = new File(scope, "子目录");
+        assertTrue(sub.mkdir());
+        await(() -> (Boolean) invoke(picker, "supported"));
+        invoke(picker, "open");
+        await(access::pending);
+        assertNull(invoke(picker, "listing"));
+        int denied = access.request();
+        access.revoke(denied);
+        await(() -> !(Boolean) invoke(picker, "waiting"));
+        assertNull(invoke(picker, "listing"));
+        assertFalse(((String) invoke(picker, "error")).isEmpty());
+        invoke(picker, "open");
+        await(access::pending);
+        assertFalse(access.grant(denied, outside));
+        assertTrue(access.grant(access.request(), scope));
+        await(() -> invoke(picker, "listing") != null && (Boolean) invoke(picker, "idle"));
+        Object base = invoke(picker, "listing");
+        assertFalse((Boolean) invoke(picker, "up", base));
+        assertEquals(1, entries(base).size());
+        assertTrue((Boolean) invoke(picker, "enter", base, entries(base).get(0)));
+        await(() -> invoke(picker, "listing") != base && (Boolean) invoke(picker, "idle"));
+        Object listing = invoke(picker, "listing");
+        assertTrue(entries(listing).isEmpty());
+        assertFalse((Boolean) invoke(picker, "refresh", base));
+        assertNull(server.listClientFiles(outside.toString()));
+        // Keep the worker from polling between enqueue and the filesystem change.
+        // Reject the whole batch, including the still-valid folder.
+        File swapped = new File(outside, "notes");
+        Files.write(swapped.toPath(), new byte[]{1});
+        synchronized (picker) {
+            assertTrue((Boolean) invoke(picker, "upload", listing, new File[]{tree, swapped}));
+            Files.move(swapped.toPath(), new File(outside, "archived").toPath());
+            assertTrue(swapped.mkdir());
+            Files.write(new File(swapped, "unselected").toPath(), new byte[]{2});
+        }
+        await(() -> (Boolean) invoke(picker, "idle"));
+        assertFalse(((String) invoke(picker, "error")).isEmpty());
+        assertArrayEquals(new String[0], sub.list());
+        assertEquals(0, Collections.frequency(events, "onComplete"));
+        assertTrue((Boolean) invoke(picker, "upload", listing, new File[]{source, tree}));
+        assertFalse((Boolean) invoke(picker, "refresh", listing));
+        await(() -> invoke(picker, "listing") != listing && (Boolean) invoke(picker, "idle"));
+        assertArrayEquals(bytes, Files.readAllBytes(new File(sub, "原图.bin").toPath()));
+        assertArrayEquals(new byte[]{3, 5, 7}, Files.readAllBytes(new File(sub, "相册/001.txt").toPath()));
+        assertTrue(new File(sub, "相册/空目录").isDirectory());
+        assertFalse(new File(sub, "private.txt").exists());
+        assertNull(server.listClientFiles(outside.toString()));
+        Files.write(new File(pc, "原图.bin").toPath(), new byte[]{42});
+        Object updated = invoke(picker, "listing");
+        assertEquals(2, entries(updated).size());
+        assertTrue((Boolean) invoke(picker, "download", updated, entries(updated)));
+        await(() -> (Boolean) invoke(picker, "idle"));
+        assertEquals(events.toString(), 2, Collections.frequency(events, "onComplete"));
+        assertArrayEquals(bytes, Files.readAllBytes(new File(pc, "原图 (1).bin").toPath()));
+        assertArrayEquals(new byte[]{42}, Files.readAllBytes(new File(pc, "原图.bin").toPath()));
+        assertArrayEquals(new byte[]{3, 5, 7}, Files.readAllBytes(new File(pc, "相册/001.txt").toPath()));
+        assertTrue(new File(pc, "相册/空目录").isDirectory());
+        // A phone file can disappear after listing. Refuse the entire stale selection
+        // before any payload, keeping the channel usable for the next command.
+        Files.delete(new File(sub, "原图.bin").toPath());
+        assertTrue((Boolean) invoke(picker, "download", updated, entries(updated)));
+        await(() -> (Boolean) invoke(picker, "idle"));
+        assertFalse(((String) invoke(picker, "error")).isEmpty());
+        assertEquals(2, Collections.frequency(events, "onComplete"));
+        File replaced = new File(sub, "原图.bin");
+        assertTrue(replaced.mkdir());
+        Files.write(new File(replaced, "unselected").toPath(), new byte[]{9});
+        assertTrue((Boolean) invoke(picker, "download", updated, entries(updated)));
+        await(() -> (Boolean) invoke(picker, "idle"));
+        assertFalse(((String) invoke(picker, "error")).isEmpty());
+        assertEquals(2, Collections.frequency(events, "onComplete"));
+        assertFalse(new File(pc, "相册/001 (1).txt").exists());
+        assertFalse(new File(pc, "原图.bin/unselected").exists());
+        assertTrue((Boolean) invoke(picker, "up", updated));
+        await(() -> invoke(picker, "listing") != updated && (Boolean) invoke(picker, "idle"));
+        access.revoke(access.request());
+        await(() -> invoke(picker, "listing") == null);
+        assertFalse((Boolean) invoke(picker, "download", updated, entries(updated)));
+        invoke(picker, "open");
+        await(access::pending);
+        assertTrue(access.grant(access.request(), scope));
+        await(() -> invoke(picker, "listing") != null);
+        invoke(picker, "close");
+        await(() -> !access.active());
+        assertNull(invoke(picker, "listing"));
+        assertFalse(events.toString(), events.contains("onIncomplete"));
+    }
+
     @Test public void twoWayTransferWithDesktopJar() throws Exception {
+        runTransfer(false);
+    }
+
+    @Test public void desktopPicksFilesInBothDirections() throws Exception {
+        runTransfer(true);
+    }
+
+    private void runTransfer(boolean desktopInitiates) throws Exception {
         String jar = System.getenv("HFX_PC_JAR");
         assumeTrue("Set HFX_PC_JAR to the built desktop JAR", jar != null);
         assertTrue(new File(jar).isFile());
@@ -74,6 +201,7 @@ public class DesktopInteropTest {
         IOServiceImpl io = new IOServiceImpl();
         ServerHandshakeTest.TestPool pool = new ServerHandshakeTest.TestPool();
         HFXServer server = new HFXServer(io, pool, 8000);
+        DesktopAccess access = server.enableDesktopControl(() -> {});
         ExecutorService threads = Executors.newCachedThreadPool();
         try (URLClassLoader loader = new URLClassLoader(new URL[]{new File(jar).toURI().toURL()}, null)) {
             Class<?> shared = loader.loadClass(PKG + "jdkcore.SharedFolder");
@@ -96,6 +224,7 @@ public class DesktopInteropTest {
             Object client = desktop.getConstructor(String.class, int.class, shared, int.class)
                     .newInstance("127.0.0.1", port, share, port);
             List<String> events = new CopyOnWriteArrayList<>();
+            Object picker = desktopInitiates ? desktop.getMethod("enableDesktopControl").invoke(client) : null;
             try (AutoCloseable ignored = (AutoCloseable) client) {
                 Future<?> desktopTask = threads.submit(() -> {
                     assertTrue((Boolean) desktop.getMethod("connect", handshake).invoke(client, callback(handshake, events::add)));
@@ -103,12 +232,24 @@ public class DesktopInteropTest {
                     return null;
                 });
                 started.get(10, TimeUnit.SECONDS);
+                Future<?> watcher = threads.submit(() -> {
+                    server.watchIdleConnection();
+                    return null;
+                });
                 assertEquals(2, server.getConnectionListINames().size());
                 assertEquals(pc.getCanonicalPath(), server.getRemoteHomeDir());
+                if (picker != null) {
+                    selectFromDesktop(server, access, picker, pc, content, events);
+                    events.clear();
+                }
                 Future<?> transfers = threads.submit(() -> {
                     Directory source = new Directory(pc.getPath(), server.getRemoteFileSystem());
                     Directory dest = new Directory(phone.getPath(), Directory.getCurrentFileSystem());
                     List<RemoteFile> selected = server.listClientFiles(pc.getPath());
+                    if (desktopInitiates) {
+                        assertEquals(6, selected.size());
+                        selected.removeIf(f -> f.getName().startsWith("原图") || f.getName().equals("相册"));
+                    }
                     assertEquals(3, selected.size());
                     assertNull(server.listClientFiles(pc.getParent()));
                     assertFalse(server.deleteRemoteFile(selected.get(0).getPath()));
@@ -148,6 +289,7 @@ public class DesktopInteropTest {
                 });
                 transfers.get(20, TimeUnit.SECONDS);
                 server.disconnect();
+                watcher.get(5, TimeUnit.SECONDS);
                 desktopTask.get(5, TimeUnit.SECONDS);
                 assertEquals(events.toString(), server.getRemoteFileSystem() == Directory.FILE_SYSTEM_WINDOWS ? 6 : 4,
                         Collections.frequency(events, "onComplete"));

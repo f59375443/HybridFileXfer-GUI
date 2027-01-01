@@ -5,7 +5,7 @@ import android.os.RemoteException;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.ServerSocketChannel;
@@ -13,7 +13,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 import java.util.Timer;
 import java.util.TimerTask;
@@ -28,6 +28,7 @@ import top.weixiansen574.hybridfilexfer.aidl.ParcelableRemoteFile;
 import top.weixiansen574.hybridfilexfer.core.ControllerIdentifiers;
 import top.weixiansen574.hybridfilexfer.core.FileBlock;
 import top.weixiansen574.hybridfilexfer.core.HFXService;
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
 import top.weixiansen574.hybridfilexfer.core.ReadFileCall;
 import top.weixiansen574.hybridfilexfer.core.TransferConnection;
 import top.weixiansen574.hybridfilexfer.core.WriteFileCall;
@@ -43,6 +44,8 @@ public class HFXServer extends HFXService {
     protected final IIOService ioService;
     protected ServerSocketChannel serverSocketChannel;
     private SocketChannel controlSocket;
+    private volatile SelectedListeners listeners;
+    private volatile SocketChannel pendingData;
     protected int remoteFileSystem;
     protected String remoteHomeDir;
     private String receiveRoot;
@@ -59,14 +62,19 @@ public class HFXServer extends HFXService {
     private final NativeBufferPool memory;
     private volatile boolean closed;
     private volatile boolean connected;
-    private final long handshakeTimeoutMs;
+    private final long handshakeTimeoutMs, pairingTimeoutMs;
 
     public HFXServer(IIOService ioService) {
         this(ioService, new NativeBufferPool(), 30000);
     }
 
     HFXServer(IIOService ioService, NativeBufferPool memory, long handshakeTimeoutMs) {
+        this(ioService, memory, handshakeTimeoutMs, TimeUnit.MINUTES.toMillis(3));
+    }
+
+    HFXServer(IIOService ioService, NativeBufferPool memory, long handshakeTimeoutMs, long pairingTimeoutMs) {
         this.ioService = ioService;
+        this.pairingTimeoutMs = pairingTimeoutMs;
         this.memory = memory;
         this.handshakeTimeoutMs = handshakeTimeoutMs;
         connections = new CopyOnWriteArrayList<>();
@@ -76,106 +84,145 @@ public class HFXServer extends HFXService {
                             int remoteCount, StartServerCallback callback) throws IOException {
         if (interfaces.isEmpty()) throw new IOException("No connection selected");
         boolean success = false;
-        try (ServerSocketChannel listener = ServerSocketChannel.open()) {
-            synchronized (lifecycle) {
-                if (closed) throw new ClosedChannelException();
-                serverSocketChannel = listener;
-            }
-            // USB forwarding terminates on the phone's loopback interface.
-            boolean singleAddress = true;
-            for (ServerNetInterface item : interfaces) {
-                if (!item.address.equals(interfaces.get(0).address)) singleAddress = false;
-            }
-            InetSocketAddress endpoint = singleAddress
-                    ? new InetSocketAddress(interfaces.get(0).address, port)
-                    : new InetSocketAddress(port);
+        char[] code = null;
+        try {
+            SelectedListeners bound;
             try {
-                listener.bind(endpoint);
-            } catch (IOException e) {
+                bound = new SelectedListeners(port, interfaces);
+            } catch (IOException failure) {
                 if (!closed) callback.onBindFailed(port);
                 return;
             }
-            callback.onStatedServer();
-            while (!closed) {
-                SocketChannel socket = acceptSelected(listener, interfaces);
-                DataByteChannel control = new DataByteChannel(socket);
+            try (SelectedListeners listener = bound) {
                 synchronized (lifecycle) {
-                    if (closed) {
-                        control.close();
-                        throw new ClosedChannelException();
-                    }
-                    ctChannel = control;
-                    controlSocket = socket;
+                    if (closed) throw new ClosedChannelException();
+                    listeners = listener;
+                    serverSocketChannel = listener.first();
                 }
-                // Do not time out an idle listener. Bound the handshake once a peer arrives.
-                Timer timer = new Timer("HFX-handshake", true);
-                TimerTask timeout = new TimerTask() {
-                    @Override public void run() {
-                        closeQuietly(control);
-                        closeQuietly(listener);
+                callback.onStatedServer();
+                for (ServerNetInterface item : listener.skipped) callback.onSkipped(item);
+                for (ServerNetInterface item : listener.active) {
+                    if (!"USB_ADB".equals(item.name)) {
+                        code = SessionAuth.newCode();
+                        callback.onPairingCode(new String(code));
+                        break;
                     }
-                };
-                timer.schedule(timeout, handshakeTimeoutMs);
-                try {
-                    if (!acceptVersion(control)) {
-                        control.close();
-                        continue;
+                }
+                long deadline = code == null ? 0 : System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(pairingTimeoutMs);
+                while (!closed) {
+                    SocketChannel socket;
+                    try {
+                        socket = listener.accept(null, deadline);
+                    } catch (SocketTimeoutException expired) {
+                        callback.onPairingExpired();
+                        return;
                     }
-                    if (!acceptTracks(listener, interfaces, callback)) return;
-                    if (!allocateBuffers(localCount, remoteCount, callback)) return;
-                    remoteFileSystem = control.readInt();
-                    remoteHomeDir = control.readUTF();
-                    if (!timeout.cancel() || closed) throw new ClosedChannelException();
-                    listener.close();
-                    connected = true;
-                    success = true;
-                    callback.onConnectSuccess();
-                    return;
-                } finally {
-                    timer.cancel();
+                    DataByteChannel control = new DataByteChannel(socket);
+                    synchronized (lifecycle) {
+                        if (closed) {
+                            control.close();
+                            throw new ClosedChannelException();
+                        }
+                        ctChannel = control;
+                        controlSocket = socket;
+                    }
+                    // Bound each accepted handshake separately from the time
+                    // allowed to enter the code. No idle timeout for USB only.
+                    Timer timer = new Timer("HFX-handshake", true);
+                    TimerTask timeout = new TimerTask() {
+                        @Override public void run() {
+                            closeQuietly(control);
+                            listener.close();
+                            closeQuietly(pendingData);
+                        }
+                    };
+                    timer.schedule(timeout, handshakeTimeoutMs);
+                    try {
+                        InetAddress local = socket.socket().getLocalAddress();
+                        boolean cable = local.isLoopbackAddress() && socket.socket().getInetAddress().isLoopbackAddress()
+                                && hasUsb(local, listener.active);
+                        int version = acceptVersion(control, cable);
+                        if (version == 0) {
+                            control.close();
+                            continue;
+                        }
+                        try (SessionAuth auth = version == SessionAuth.VERSION
+                                ? SessionAuth.server(control, control, cable, code) : null) {
+                            if (deadline != 0 && deadline - System.nanoTime() <= 0) {
+                                callback.onPairingExpired();
+                                return;
+                            }
+                            SessionAuth.erase(code);
+                            if (code != null) callback.onPairingCode(null);
+                            List<ServerNetInterface> offered = tracksForControl(auth == null || auth.usb,
+                                    auth == null, listener.active, callback);
+                            if (offered.isEmpty() || !acceptTracks(listener, offered, callback, auth)) return;
+                        }
+                        listener.close();
+                        if (!allocateBuffers(localCount, remoteCount, callback)) return;
+                        remoteFileSystem = control.readInt();
+                        remoteHomeDir = control.readUTF();
+                        if (!timeout.cancel() || closed) throw new ClosedChannelException();
+                        connected = true;
+                        success = true;
+                        callback.onConnectSuccess();
+                        return;
+                    } finally {
+                        timer.cancel();
+                    }
                 }
             }
         } finally {
+            SessionAuth.erase(code);
             if (!success) close();
         }
     }
 
-    // A single multi-track listener binds all local addresses. Only admit the selected
-    // endpoints, and require each data socket to arrive on the advertised interface.
-    static SocketChannel acceptSelected(ServerSocketChannel listener,
-                                          List<ServerNetInterface> allowed) throws IOException {
-        while (true) {
-            SocketChannel channel = listener.accept();
-            InetAddress local = channel.socket().getLocalAddress();
-            for (ServerNetInterface item : allowed) {
-                if (item.address.equals(local)) return channel;
-            }
-            closeQuietly(channel);
+    private static boolean hasUsb(InetAddress local, List<ServerNetInterface> selected) {
+        for (ServerNetInterface item : selected) {
+            if ("USB_ADB".equals(item.name) && local.equals(item.address)) return true;
         }
+        return false;
     }
 
-    private boolean acceptVersion(DataByteChannel control) throws IOException {
+    private int acceptVersion(DataByteChannel control, boolean cable) throws IOException {
         byte[] expected = CLIENT_HEADER.getBytes(StandardCharsets.UTF_8);
         byte[] header = new byte[expected.length];
         control.readFully(header);
         if (!Arrays.equals(expected, header)) {
             control.writeBytes("protocol error\n");
-            return false;
+            return 0;
         }
-        if (control.readInt() != VERSION_CODE) {
+        int version = control.readInt();
+        if (version != SessionAuth.VERSION && !(version == SessionAuth.LEGACY_USB_VERSION && cable)) {
             control.writeBoolean(false);
-            control.writeInt(VERSION_CODE);
-            return false;
+            control.writeInt(cable ? SessionAuth.LEGACY_USB_VERSION : SessionAuth.VERSION);
+            return 0;
         }
         control.writeBoolean(true);
-        return true;
+        return version;
     }
 
-    private boolean acceptTracks(ServerSocketChannel listener, List<ServerNetInterface> interfaces,
-                                 StartServerCallback callback) throws IOException {
+    static List<ServerNetInterface> tracksForControl(boolean usb, boolean legacy,
+                                                     List<ServerNetInterface> selected, StartServerCallback callback) {
+        List<ServerNetInterface> offered = new ArrayList<>();
+        for (ServerNetInterface item : selected) {
+            boolean cable = "USB_ADB".equals(item.name) && item.address.isLoopbackAddress();
+            if ((legacy && !cable) || (!usb && cable)) {
+                callback.onSkipped(item);
+            } else {
+                offered.add(item);
+            }
+        }
+        return offered;
+    }
+
+    private boolean acceptTracks(SelectedListeners listener, List<ServerNetInterface> interfaces,
+                                 StartServerCallback callback, SessionAuth auth) throws IOException {
         ctChannel.writeInt(interfaces.size());
         List<String> names = new ArrayList<>(interfaces.size());
-        for (ServerNetInterface item : interfaces) {
+        for (int i = 0; i < interfaces.size(); i++) {
+            ServerNetInterface item = interfaces.get(i);
             names.add(item.name);
             byte[] address = item.address.getAddress();
             ctChannel.writeUTF(item.name);
@@ -188,28 +235,52 @@ public class HFXServer extends HFXService {
                 ctChannel.writeByte(bind.length);
                 ctChannel.write(bind);
             }
+            if (auth != null) ctChannel.write(auth.offer(interfaces.size(), i, item));
         }
-        for (ServerNetInterface item : interfaces) {
+        for (int i = 0; i < interfaces.size(); i++) {
+            ServerNetInterface item = interfaces.get(i);
             String label = TransferConnection.label(names, item.name, item.address);
             boolean accepted = ctChannel.readBoolean();
             String name = ctChannel.readUTF();
+            if (!accepted && ("skip:" + item.name).equals(name)
+                    && (!connections.isEmpty() || i + 1 < interfaces.size())) {
+                ctChannel.writeBoolean(true);
+                callback.onSkipped(item);
+                continue;
+            }
             if (!accepted || !item.name.equals(name)) {
                 callback.onAcceptFailed(label);
                 try { ctChannel.writeBoolean(false); } catch (IOException ignored) { }
                 return false;
             }
-            DataByteChannel data = new DataByteChannel(acceptSelected(listener, Collections.singletonList(item)));
-            synchronized (lifecycle) {
-                if (closed) {
-                    data.close();
-                    throw new ClosedChannelException();
-                }
-                connections.add(new TransferConnection(label, data));
-            }
+            acceptData(listener, item, label, i, auth);
             ctChannel.writeBoolean(true);
             callback.onAccepted(item);
         }
-        return true;
+        return !connections.isEmpty();
+    }
+
+    private void acceptData(SelectedListeners listener, ServerNetInterface item, String label,
+                            int index, SessionAuth auth) throws IOException {
+        SocketChannel peer = listener.accept(item.address, 0);
+        boolean retained = false;
+        try {
+            pendingData = peer;
+            if (closed || !ctChannel.isOpen()) throw new ClosedChannelException();
+            DataByteChannel data = new DataByteChannel(peer);
+            if (auth != null) {
+                SessionAuth.verify(data, auth.track(index, true));
+                data.write(auth.track(index, false));
+            }
+            synchronized (lifecycle) {
+                if (closed) throw new ClosedChannelException();
+                connections.add(new TransferConnection(label, data));
+                retained = true;
+            }
+        } finally {
+            pendingData = null;
+            if (!retained) closeQuietly(peer);
+        }
     }
 
     private boolean allocateBuffers(int localCount, int remoteCount, StartServerCallback callback) throws IOException {
@@ -437,7 +508,8 @@ public class HFXServer extends HFXService {
             closed = true;
             lifecycle.notifyAll();
         }
-        closeQuietly(serverSocketChannel);
+        closeQuietly(listeners);
+        closeQuietly(pendingData);
         if (desktop != null) desktop.close();
         // Never interleave a shutdown frame with a transfer or wait on a blocked read.
         if (graceful && connected && commands.tryLock()) {

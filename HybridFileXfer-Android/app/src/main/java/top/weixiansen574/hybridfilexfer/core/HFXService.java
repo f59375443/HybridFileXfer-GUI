@@ -19,7 +19,7 @@ import top.weixiansen574.nio.DataByteChannel;
 
 public abstract class HFXService {
     public static final String CLIENT_HEADER = "HFXC";
-    public static final int VERSION_CODE = 300;
+    public static final int VERSION_CODE = SessionAuth.VERSION;
     // Protocol 300 already carries a UTF error message on failure. Keep the same framing.
     private static final String CHANNEL_ERROR = "Transfer channel interrupted: ";
     protected final LinkedBlockingDeque<ByteBuffer> buffers = new LinkedBlockingDeque<>();

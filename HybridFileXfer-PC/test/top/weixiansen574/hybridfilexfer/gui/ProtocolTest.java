@@ -1,6 +1,8 @@
 package top.weixiansen574.hybridfilexfer.gui;
 
 import top.weixiansen574.hybridfilexfer.Adb;
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
+import top.weixiansen574.hybridfilexfer.core.bean.ServerNetInterface;
 import top.weixiansen574.hybridfilexfer.core.FileBlock;
 import top.weixiansen574.hybridfilexfer.core.TransferConnection;
 import top.weixiansen574.hybridfilexfer.core.bean.Directory;
@@ -22,6 +24,7 @@ import static top.weixiansen574.hybridfilexfer.core.TransferIdentifiers.*;
 
 /** A loopback peer speaking the Android server's protocol, independent of the PC channel codec. */
 final class ProtocolTest {
+    private static final String PIN = "08257316";
     private static final String LOCAL = "127.0.0.1";
     private static final int BLOCK = FileBlock.BLOCK_SIZE;
     private static final long MODIFIED = 1700000000000L;
@@ -59,6 +62,9 @@ final class ProtocolTest {
             } finally { if (!session.done) session.cancel(); }
         }
         System.out.println("USB retry + two-track handshake, restricted browsing, duplicate and byte-exact round trip passed");
+        pairingChecks(root);
+        optionalChannels(root);
+        System.out.println("LAN without USB, USB only, unreachable LAN, old peer refusal and empty selection passed");
         lanAndFailures(root);
         System.out.println("LAN, handshake timeout, version, out-of-range buffer count, cancellation and reconnection passed");
         badTransfers(root);
@@ -108,6 +114,151 @@ final class ProtocolTest {
         }
     }
 
+    private static void pairingChecks(Path root) throws Exception {
+        for (String mode : new String[]{"wrong", "legacy", "bad-offer", "bad-track", "excess"}) {
+            try (ServerSocket phone = listener()) {
+                char[] code = PIN.toCharArray();
+                ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, phone.getLocalPort(), 5000);
+                session.pairWith(code);
+                session.start();
+                try (Wire control = new Wire(phone)) {
+                    control.hello();
+                    if (mode.equals("legacy")) {
+                        control.out.writeBoolean(false);
+                        control.out.writeInt(300);
+                    } else if (mode.equals("wrong")) {
+                        control.out.writeBoolean(true);
+                        try {
+                            SessionAuth.server(control.in, control.out, false, "12345678".toCharArray());
+                            throw new AssertionError("Wrong pairing code accepted");
+                        } catch (SessionAuth.Rejected expected) { }
+                    } else if (mode.equals("bad-track")) {
+                        control.offer("wlan0");
+                        assert control.in.readBoolean() && control.text().equals("wlan0");
+                        try (Wire track = new Wire(phone)) {
+                            SessionAuth.verify(track.in, control.auth.track(0, true));
+                            track.out.write(new byte[32]);
+                            control.out.writeBoolean(true);
+                            assert track.in.read() == -1;
+                        }
+                    } else {
+                        control.out.writeBoolean(true);
+                        try (SessionAuth ignored = SessionAuth.server(control.in, control.out, false, PIN.toCharArray())) {
+                            if (mode.equals("excess")) control.out.writeInt(129);
+                            else {
+                                control.out.writeInt(1);
+                                control.text("wlan0");
+                                control.out.writeByte(4);
+                                control.out.writeInt(0x7f000001);
+                                control.out.writeByte(0);
+                                control.out.write(new byte[32]);
+                            }
+                        }
+                    }
+                    await(() -> session.done);
+                    assert session.failed && !session.connected && !session.history().contains(PIN);
+                    assert Arrays.equals(code, new char[8]);
+                    assert control.in.read() == -1;
+                    phone.setSoTimeout(100);
+                    try (Socket unexpected = phone.accept()) {
+                        throw new AssertionError("Unexpected fallback " + mode);
+                    } catch (SocketTimeoutException expected) { }
+                } finally { if (!session.done) session.cancel(); }
+            }
+        }
+        try (ServerSocket forwarded = listener()) {
+            FakeAdb adb = new FakeAdb(forwarded.getLocalPort());
+            ConnectionSession session = new ConnectionSession(adb, "phone-1", null, root, false, 5740, 5000);
+            session.start();
+            try {
+                try (Wire first = new Wire(forwarded)) {
+                    first.hello();
+                    first.out.writeBoolean(false);
+                    first.out.writeInt(300);
+                }
+                try (Wire legacy = new Wire(forwarded)) {
+                    legacy.hello(300);
+                    legacy.out.writeBoolean(true);
+                    legacy.out.writeInt(1);
+                    legacy.text("USB_ADB");
+                    legacy.out.writeByte(4);
+                    legacy.out.writeInt(0x7f000001);
+                    legacy.out.writeByte(0);
+                    assert legacy.in.readBoolean() && legacy.text().equals("USB_ADB");
+                    try (Wire track = new Wire(forwarded)) {
+                        legacy.out.writeBoolean(true);
+                        legacy.finish(root);
+                        await(() -> session.connected);
+                        legacy.out.writeShort(SHUTDOWN);
+                        await(() -> session.done);
+                        assert !session.failed && track.in.read() == -1;
+                    }
+                }
+            } finally { if (!session.done) session.cancel(); }
+        }
+        System.out.println("Pairing, wrong code, bad offer/track, channel bound, LAN downgrade refusal and old USB passed");
+    }
+
+    private static void optionalChannels(Path root) throws Exception {
+        try {
+            new ConnectionSession(null, null, LOCAL, root, false, false);
+            throw new AssertionError("No channels selected");
+        } catch (IllegalArgumentException expected) { }
+        try (ServerSocket phone = listener()) {
+            ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, phone.getLocalPort(), 5000);
+            session.pairWith(PIN.toCharArray());
+            session.start();
+            try (Wire control = new Wire(phone)) {
+                control.hello();
+                control.offer("USB_ADB", "wlan0");
+                assert !control.in.readBoolean() && control.text().equals("skip:USB_ADB");
+                control.out.writeBoolean(true);
+                try (Wire lan = control.accept(phone, "wlan0")) {
+                    control.finish(root);
+                    await(() -> session.connected);
+                    assert session.channels.equals("wlan0");
+                    control.out.writeShort(SHUTDOWN);
+                    await(() -> session.done);
+                    assert !session.failed && lan.in.read() == -1;
+                }
+            } finally { if (!session.done) session.cancel(); }
+        }
+        for (String scenario : new String[]{"usb-only", "unreachable", "older"}) {
+            try (ServerSocket forwarded = listener(); ServerSocket phone = listener()) {
+                FakeAdb adb = new FakeAdb(forwarded.getLocalPort());
+                boolean useLan = scenario.equals("unreachable");
+                ConnectionSession session = new ConnectionSession(adb, "phone-1", null, root, false,
+                        phone.getLocalPort(), 5000, 10000, useLan);
+                if (useLan) phone.close(); // Real, refused local connection.
+                session.start();
+                try (Wire control = new Wire(forwarded)) {
+                    control.hello();
+                    control.offer("USB_ADB", "wlan0");
+                    try (Wire usb = control.accept(forwarded, "USB_ADB")) {
+                        assert !control.in.readBoolean() && control.text().equals("skip:wlan0");
+                        boolean accepts = !scenario.equals("older");
+                        control.out.writeBoolean(accepts);
+                        if (accepts) {
+                            control.finish(root);
+                            await(() -> session.connected);
+                            assert session.channels.equals("USB_ADB") && session.history().contains("已跳过 wlan0");
+                            control.out.writeShort(SHUTDOWN);
+                        }
+                        await(() -> session.done);
+                        assert session.failed != accepts && session.connected == accepts : session.history();
+                        assert adb.removed && usb.in.read() == -1;
+                        if (!useLan) {
+                            phone.setSoTimeout(100);
+                            try (Socket unexpected = phone.accept()) {
+                                throw new AssertionError("Unchecked LAN track was contacted");
+                            } catch (SocketTimeoutException expected) { }
+                        }
+                    }
+                } finally { if (!session.done) session.cancel(); }
+            }
+        }
+    }
+
     private static void usbDeadline(Path root) throws Exception {
         // A short budget must stop before retrying. A longer one must interrupt an
         // already open handshake rather than starting a fresh 20-second timer.
@@ -140,6 +291,7 @@ final class ProtocolTest {
     private static void longNames(Path root) throws Exception {
         try (ServerSocket phone = listener()) {
             ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, phone.getLocalPort(), 5000);
+            session.pairWith(PIN.toCharArray());
             session.start();
             try (Wire control = new Wire(phone)) {
                 control.hello();
@@ -348,6 +500,7 @@ final class ProtocolTest {
             for (String scenario : new String[]{"version", "timeout", "buffer", "cancel", "USB_ADB", "receive", "read", "outside", "normal"}) {
                 ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, port,
                         scenario.equals("timeout") ? 400 : 5000);
+                session.pairWith(PIN.toCharArray());
                 session.start();
                 try (Wire control = new Wire(phone)) {
                     control.hello();
@@ -424,6 +577,7 @@ final class ProtocolTest {
             for (String scenario : new String[]{"selection", "source", "incomplete", "duplicate", "changed", "short", "remote",
                     "lost", "disk", "exact"}) {
                 ConnectionSession session = new ConnectionSession(null, null, LOCAL, root, false, phone.getLocalPort(), 5000);
+                session.pairWith(PIN.toCharArray());
                 session.start();
                 try (Wire control = new Wire(phone)) {
                     control.hello();
@@ -590,11 +744,14 @@ final class ProtocolTest {
             out = new DataOutputStream(socket.getOutputStream());
         }
 
-        void hello() throws IOException {
+        private SessionAuth auth;
+        private String[] offered;
+        void hello() throws IOException { hello(SessionAuth.VERSION); }
+        void hello(int version) throws IOException {
             byte[] header = new byte[4];
             in.readFully(header);
             assert new String(header, StandardCharsets.UTF_8).equals("HFXC");
-            assert in.readInt() == 300;
+            assert in.readInt() == version;
         }
 
         void text(String value) throws IOException {
@@ -611,8 +768,11 @@ final class ProtocolTest {
 
         void offer(String... names) throws IOException {
             out.writeBoolean(true);
+            auth = SessionAuth.server(in, out, true, PIN.toCharArray());
+            offered = names;
             out.writeInt(names.length);
-            for (String name : names) {
+            for (int i = 0; i < names.length; i++) {
+                String name = names[i];
                 text(name);
                 out.writeByte(4);
                 out.write(InetAddress.getByName(LOCAL).getAddress());
@@ -620,12 +780,18 @@ final class ProtocolTest {
                     out.writeByte(4);
                     out.write(InetAddress.getByName(LOCAL).getAddress());
                 } else out.writeByte(0);
+                InetAddress local = InetAddress.getByName(LOCAL);
+                out.write(auth.offer(names.length, i, new ServerNetInterface(name, local,
+                        name.equals("wlan0") ? local : null)));
             }
         }
 
         Wire accept(ServerSocket server, String expected) throws IOException {
             assert in.readBoolean() && text().equals(expected);
             Wire track = new Wire(server);
+            int i = Arrays.asList(offered).indexOf(expected);
+            SessionAuth.verify(track.in, auth.track(i, true));
+            track.out.write(auth.track(i, false));
             out.writeBoolean(true);
             return track;
         }
@@ -669,6 +835,9 @@ final class ProtocolTest {
             }
         }
 
-        @Override public void close() throws IOException { socket.close(); }
+        @Override public void close() throws IOException {
+            if (auth != null) auth.close();
+            socket.close();
+        }
     }
 }

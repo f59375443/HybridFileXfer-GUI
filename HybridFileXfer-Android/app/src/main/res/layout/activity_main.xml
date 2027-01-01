@@ -65,8 +65,21 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:id="@+id/select_all_tracks"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="0.8"
+                    android:text="@string/select_all_tracks"
+                    android:textAllCaps="false" />
+
+                <Button
                     android:id="@+id/usb_only"
                     style="?android:attr/borderlessButtonStyle"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -76,12 +89,25 @@
                 <Button
                     android:id="@+id/select_lan"
                     style="?android:attr/borderlessButtonStyle"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    android:layout_weight="1.25"
                     android:text="@string/select_lan"
                     android:textAllCaps="false" />
             </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp"
+                android:id="@+id/pairing_status"
+                android:saveEnabled="false"
+                android:text="@string/trusted_tracks"
+                android:textSize="13sp" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rec_view_net_cards"

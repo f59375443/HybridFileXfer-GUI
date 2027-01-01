@@ -41,23 +41,16 @@ public class NetCardsAdapter extends RecyclerView.Adapter<NetCardsAdapter.ViewHo
 
     public static final String USB = "USB_ADB";
 
-    public NetCardsAdapter(Context context, Set<String> lastInterfaces) {
+    public NetCardsAdapter(Context context) {
         this.context = context;
         netInterfaceList = getNetInterfaces();
-        // One USB cable is enough on first use. Never add a new LAN track on refresh.
-        Set<String> remaining = lastInterfaces == null ? new HashSet<>() : new HashSet<>(lastInterfaces);
-        if (lastInterfaces == null) remaining.add(USB);
-        for (ItemServerNetInterface item : netInterfaceList) {
-            item.enable = remaining.remove(item.name);
-        }
     }
 
-    public Set<String> selectedNames() {
-        Set<String> names = new HashSet<>();
-        for (ItemServerNetInterface item : netInterfaceList) {
-            if (item.enable) names.add(item.name);
-        }
-        return names;
+    @SuppressLint("NotifyDataSetChanged")
+    public void selectAll() {
+        if (!enableModify) return;
+        for (ItemServerNetInterface item : netInterfaceList) item.enable = true;
+        notifyDataSetChanged();
     }
 
     public String[] lanOptions() {
@@ -144,7 +137,8 @@ public class NetCardsAdapter extends RecyclerView.Adapter<NetCardsAdapter.ViewHo
         return serverNetInterfaceList;
     }
 
-    // A transient snapshot includes IPs. Only interface names go into preferences.
+    // Only restore the current screen. New addresses must not silently join
+    // a selection the user already reviewed, especially while granting permissions.
     public Bundle snapshot() {
         Bundle state = new Bundle();
         for (ItemServerNetInterface item : netInterfaceList) {
@@ -207,7 +201,7 @@ public class NetCardsAdapter extends RecyclerView.Adapter<NetCardsAdapter.ViewHo
 
     public static class ItemServerNetInterface {
 
-        boolean enable;
+        boolean enable = true;
         String name;
         InetAddress address;
         String clientBindAddress = "";

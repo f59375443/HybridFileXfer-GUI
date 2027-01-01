@@ -17,6 +17,8 @@ public interface ConnectServerCallback {
 
     void onConnectTransferChannelFailed(String name, InetAddress inetAddress, Exception e);
 
+    default void onTransferChannelSkipped(String name, InetAddress address, Exception reason) {}
+
     void onOOM(
             int createdBuffers,
             int requiredBuffers,

@@ -45,8 +45,8 @@
     <string name="transfer_files">파일 전송</string>
     <string name="loading__">로딩 중……</string>
     <string name="enable">활성화</string>
-    <string name="dian_nao_zhi_ding_wang_ka_ip">상대방이 지정한 네트워크 카드 IP:</string>
-    <string name="you_xi_tong_mo_ren_fen_pei">시스템 기본 할당</string>
+    <string name="dian_nao_zhi_ding_wang_ka_ip">상대 기기 바인딩 IP:</string>
+    <string name="you_xi_tong_mo_ren_fen_pei">자동</string>
     <string name="dang_qian_wu_ren_wu">현재 작업이 없습니다</string>
     <plurals name="que_ren_shan_chu_">
         <item quantity="other">선택한 %1$d 개의 파일을 삭제하시겠습니까?\n</item>
@@ -76,7 +76,7 @@
     <string name="jump_path">경로 이동</string>
     <string name="mkdir">새 폴더 만들기</string>
     <string name="normal">정상</string>
-    <string name="not_run">실행 중이지 않음</string>
+    <string name="not_run">미실행</string>
     <string name="invalid_ip">유효하지 않은 IP:</string>
     <string name="transmission_interrupted">다른 채널에서 오류가 발생하여 전송이 중단되었습니다</string>
     <string name="huan_chong_qu_she_zhi">버퍼 영역 설정</string>
@@ -115,12 +115,12 @@
     <string name="connection_successful">연결 성공!</string>
     <string name="connecting_controller">제어 채널 연결 중: %s</string>
     <string name="connection_failed">연결 실패</string>
-    <string name="Inconsistent_protocol_versions">프로토콜 버전이 일치하지 않습니다. 당신의 버전: %d, 상대방 버전: %d</string>
+    <string name="Inconsistent_protocol_versions">프로토콜 버전이 일치하지 않습니다. 당신의 버전: %1$d, 상대방 버전: %2$d</string>
     <string name="control_channel_connection_failed">제어 채널 연결 실패. 서버가 시작되었는지 확인하세요. 또는 입력한 제어 채널 IP가 올바른지 확인하세요</string>
-    <string name="connecting_transfer_channel">연결 중 네트워크 카드 이름: %s 원격 주소: %s 바인딩 주소: %s\n</string>
-    <string name="transfer_channel_connection_failed">전송 채널 [%s][%s] 연결 실패. 오류 메시지: %s</string>
+    <string name="connecting_transfer_channel">연결 중 네트워크 카드 이름: %1$s 원격 주소: %2$s 바인딩 주소: %3$s\n</string>
+    <string name="transfer_channel_connection_failed">전송 채널 [%1$s][%2$s] 연결 실패. 오류 메시지: %3$s</string>
     <string name="c_oom_title">메모리 부족</string>
-    <string name="failed_to_create_buffer_block">버퍼 블록 생성 실패! 버퍼 블록 수를 줄이거나 (상대방이 설정) 이 장치의 백그라운드를 정리하세요. %d 블록이 생성되었지만 %d 블록이 필요합니다. 현재 최대 사용 가능 메모리: %dMB</string>
+    <string name="failed_to_create_buffer_block">버퍼 블록 생성 실패! 버퍼 블록 수를 줄이거나 (상대방이 설정) 이 장치의 백그라운드를 정리하세요. %1$d 블록이 생성되었지만 %2$d 블록이 필요합니다. 현재 최대 사용 가능 메모리: %3$dMB</string>
     <string name="c_remote_oom_title">상대방 메모리 부족</string>
     <string name="c_remote_oom_message">상대방이 표시하는 메시지를 확인하여 처리하세요</string>
     <string name="lian_jie_shi_fa_sheng_cuo_wu">연결 중 오류 발생</string>
@@ -141,6 +141,9 @@
     <string name="controller_channel_ip">제어 채널 IP</string>
     <string name="any_connectable_network_card_ip">연결 가능한 모든 네트워크 카드 IP</string>
     <string name="home_dir">공유 폴더</string>
+    <string name="select_all_tracks">전체 선택</string>
+    <string name="track_skipped">건너뜀</string>
+    <string name="trusted_tracks">신뢰하는 네트워크에서만 시작하세요.</string>
     <string name="usb_only">USB만 사용</string>
     <string name="select_lan">LAN 선택</string>
     <string name="no_lan">LAN 주소가 없습니다. Wi-Fi 또는 USB 테더링을 켜고 새로고침하세요.</string>
@@ -166,4 +169,12 @@
     <string name="desktop_busy">PC에서 전송 중입니다. 연결을 끊으면 중단됩니다.</string>
     <string name="desktop_stop">PC 공유 중지\n%1$s</string>
     <string name="desktop_failed">전송 실패. 탭하여 공유 중지\n%1$s</string>
+    <string name="pairing_code">LAN 페어링 코드  %1$s %2$s  ·  3분간 유효</string>
+    <string name="pairing_enter">%1$s 기기와 페어링</string>
+    <string name="pairing_hint">상대 기기에 표시된 8자리 코드 입력</string>
+    <string name="pairing_failed">페어링에 실패했습니다. 서버를 다시 시작하고 새 코드를 입력하세요.</string>
+    <string name="pairing_expired">시간이 초과되었습니다. 서버를 다시 시작하세요.</string>
+    <string name="pairing_required">네트워크 페어링을 사용하려면 두 기기의 앱을 업데이트하세요.</string>
+    <string name="skipped_track">연결할 수 없는 %1$s 채널을 건너뛰었습니다.</string>
+    <string name="too_many_tracks">한 번에 최대 %1$d개 채널을 사용합니다. 나머지는 건너뜁니다.</string>
 </resources>

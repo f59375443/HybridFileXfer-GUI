@@ -1,6 +1,7 @@
 package top.weixiansen574.hybridfilexfer.gui;
 
 import top.weixiansen574.hybridfilexfer.Adb;
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
 import top.weixiansen574.hybridfilexfer.core.Utils;
 import top.weixiansen574.hybridfilexfer.core.bean.TrafficInfo;
 import top.weixiansen574.hybridfilexfer.core.callback.ClientCallBack;
@@ -29,7 +30,7 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
     private final Adb adb;
     private final String serial, host;
     private final Path directory;
-    private final boolean createDefault;
+    private final boolean createDefault, lan;
     private final int port, handshakeMillis, usbWaitMillis;
     private long usbDeadline;
     private final ArrayDeque<String> events = new ArrayDeque<>();
@@ -44,8 +45,8 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
     volatile String title = "正在准备连接", detail = "", channels = "", file = "", speed = "";
     volatile boolean failed;
 
-    ConnectionSession(Adb adb, String serial, String host, Path directory, boolean createDefault) {
-        this(adb, serial, host, directory, createDefault, PORT, 20000);
+    ConnectionSession(Adb adb, String serial, String host, Path directory, boolean createDefault, boolean lan) {
+        this(adb, serial, host, directory, createDefault, PORT, 20000, 60000, lan);
     }
 
     ConnectionSession(Adb adb, String serial, String host, Path directory, boolean createDefault,
@@ -55,6 +56,13 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
 
     ConnectionSession(Adb adb, String serial, String host, Path directory, boolean createDefault,
                       int port, int handshakeMillis, int usbWaitMillis) {
+        this(adb, serial, host, directory, createDefault, port, handshakeMillis, usbWaitMillis, true);
+    }
+
+    ConnectionSession(Adb adb, String serial, String host, Path directory, boolean createDefault,
+                      int port, int handshakeMillis, int usbWaitMillis, boolean lan) {
+        if (serial == null && !lan) throw new IllegalArgumentException("No channel selected");
+        this.lan = lan;
         this.adb = adb;
         this.serial = serial;
         this.host = host;
@@ -77,6 +85,10 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
             return false;
         }
     }
+
+    private char[] code;
+
+    void pairWith(char[] code) { this.code = code; }
 
     void start() { worker.start(); }
 
@@ -126,6 +138,8 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
                 else if (problem == null) problem = friendly(e);
             }
         } finally {
+            SessionAuth.erase(code);
+            code = null;
             synchronized (this) { interruptible = false; }
             Thread.interrupted();
             if (forwarded != 0) {
@@ -160,7 +174,8 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
         while (!cancelled) {
             if (usbTimeLeft() <= 0) throw new IOException("等待手机超时");
             refused = false;
-            try (JdkHFXClient client = new JdkHFXClient(address, port, share, forwarded)) {
+            try (JdkHFXClient client = new JdkHFXClient(address, port, share, forwarded, lan)) {
+                if (serial == null) client.pairWith(code);
                 if (handshake(client)) {
                     if (!connected) throw new IOException("握手超时");
                     if (!cancelled) {
@@ -218,6 +233,7 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
     }
 
     static String friendly(Exception e) {
+        if (e instanceof SessionAuth.Rejected) return "配对失败，请在手机重新启动服务并输入新配对码。";
         String message = e.getMessage();
         if (message == null || e instanceof EOFException) return "手机提前断开了连接，请重新启动服务。";
         if (message.contains("unauthorized")) return "请解锁手机，允许这台电脑进行 USB 调试。";
@@ -232,14 +248,20 @@ final class ConnectionSession implements Runnable, ConnectServerCallback, Client
     }
     @Override public void onConnectControlFailed() { refused = true; }
     @Override public void onVersionMismatch(int local, int remote) {
-        problem = "协议版本不同。电脑为 " + local + "，手机为 " + remote + "，请使用匹配的版本。";
+        problem = remote == 300 && serial == null ? "旧版不支持局域网配对，请更新手机端或选择仅 USB。"
+                : "协议版本不同。电脑为 " + local + "，手机为 " + remote + "，请使用匹配的版本。";
     }
     @Override public void onConnectingTransferChannel(String name, InetAddress address, InetAddress bind) {
         state("正在连接传输通道", name + "   " + address.getHostAddress());
     }
+    @Override public void onTransferChannelSkipped(String name, InetAddress address, Exception reason) {
+        log("已跳过 " + name + "  " + address.getHostAddress() + "  " + reason.getMessage());
+    }
     @Override public void onConnectTransferChannelFailed(String name, InetAddress address, Exception e) {
         log(e.toString());
-        problem = "USB_ADB".equals(name) && serial == null ? "请在手机取消勾选 USB_ADB，或改用 USB 连接。"
+        problem = "Legacy USB only".equals(e.getMessage()) ? "旧版请在手机选择“仅 USB”后重新启动服务。"
+                : !lan ? "请在手机选择“仅 USB”并重新启动服务，或将两端更新到新版。"
+                : "USB_ADB".equals(name) && serial == null ? "请在手机取消勾选 USB_ADB，或改用 USB 连接。"
                 : name + " 连接失败，请检查这张网卡的地址，或在手机上取消勾选后重试。";
     }
     @Override public void onOOM(int created, int required, long max, String arch) {

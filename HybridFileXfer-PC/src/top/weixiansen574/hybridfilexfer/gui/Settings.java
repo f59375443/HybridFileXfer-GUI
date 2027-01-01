@@ -4,13 +4,12 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.Properties;
 
-/** Remember only successful connection choices, never serials, filenames or transfer history. */
+/** Restore the folder and LAN address, never the channel selection or device serial. */
 final class Settings {
     private final Path file;
     final Path defaultFolder;
     Path folder;
     String address = "";
-    boolean usb = true;
 
     Settings(Path home) {
         file = home.resolve(".hybridfilexfer/desktop.properties");
@@ -24,7 +23,6 @@ final class Settings {
             if (ConnectionSession.validIp(ip)) address = ip;
             Path path = Paths.get(saved.getProperty("directory", ""));
             if (path.isAbsolute() && path.getParent() != null) folder = path;
-            usb = !"lan".equals(saved.getProperty("mode"));
         } catch (IOException | IllegalArgumentException ignored) {
             // No settings yet, or a stale file. A missing custom directory is not silently recreated.
         }
@@ -32,7 +30,6 @@ final class Settings {
 
     void save() throws IOException {
         Properties data = new Properties();
-        data.setProperty("mode", usb ? "usb" : "lan");
         data.setProperty("ip", address);
         data.setProperty("directory", folder.toString());
         Files.createDirectories(file.getParent());

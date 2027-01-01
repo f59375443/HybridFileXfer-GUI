@@ -63,6 +63,9 @@ public final class WindowTest {
         Path home = Files.createDirectories(Paths.get(args[0])).toRealPath();
         try (ServerSocket server = ProtocolTest.listener()) {
             Phones phones = new Phones(server.getLocalPort());
+            Path config = home.resolve(".hybridfilexfer/desktop.properties");
+            Files.createDirectories(config.getParent());
+            Files.write(config, "mode=lan\nip=192.168.1.23\n".getBytes("US-ASCII"));
             Settings settings = new Settings(home);
             DesktopApp app = edt(() -> {
                 DesktopApp.style();
@@ -76,10 +79,35 @@ public final class WindowTest {
                 edt(() -> {
                     assert !app.window.isVisible() && app.window.isDisplayable();
                     assert !view.action.isEnabled() && view.hint.getText().contains("允许");
+                    assert view.usb.isSelected() && view.lan.isSelected();
+                    assert !view.ip.isVisible() && view.ip.getText().equals("192.168.1.23");
+                    phones.devices = "";
+                    view.refresh.doClick(0);
+                    return null;
+                });
+                until(() -> view.phones.getItemCount() == 0 && view.ip.isVisible());
+                edt(() -> {
+                    assert view.usb.isSelected() && view.lan.isSelected();
+                    assert !view.usesUsb() && !view.action.isEnabled();
+                    view.pin.setText("01234567");
+                    assert view.action.isEnabled();
+                    view.ip.setText("");
+                    assert !view.action.isEnabled();
+                    view.ip.setText("192.168.1.23");
+                    assert !view.action.isEnabled() && view.pin.getPassword().length == 0;
+                    view.pin.setText("01234567");
                     view.lan.doClick(0);
+                    assert view.usb.isSelected() && !view.lan.isSelected();
+                    assert !view.action.isEnabled() && !view.ip.isVisible();
+                    view.usb.doClick(0);
+                    assert !view.action.isEnabled() && !view.usb.isSelected() && !view.lan.isSelected();
+                    view.lan.doClick(0);
+                    assert view.ip.isVisible() && !view.action.isEnabled();
                     view.ip.setText("192.168.");
                     assert !view.action.isEnabled();
                     view.ip.setText("192.168.3.15");
+                    assert !view.action.isEnabled();
+                    view.pin.setText("01234567");
                     assert view.action.isEnabled();
                     phones.devices = "first device model:Phone_1\nsecond device model:Phone_2";
                     view.usb.doClick(0);
@@ -87,6 +115,7 @@ public final class WindowTest {
                 });
                 until(() -> view.phones.getItemCount() == 2);
                 edt(() -> {
+                    assert view.usb.isSelected() && view.lan.isSelected();
                     assert view.phones.getSelectedItem() == null && !view.action.isEnabled();
                     view.phones.setSelectedIndex(1);
                     assert view.action.isEnabled();
@@ -94,8 +123,41 @@ public final class WindowTest {
                     return null;
                 });
                 until(view.refresh::isEnabled);
-                for (int attempt = 1; attempt <= 2; attempt++) {
+                // Keep the real button pressed while the background scan replaces its target.
+                for (String next : new String[]{"third device", "", "fourth device"}) {
                     edt(() -> {
+                        if (!view.usesUsb()) view.pin.setText("01234567");
+                        assert view.action.isEnabled();
+                        view.action.getModel().setArmed(true);
+                        view.action.getModel().setPressed(true);
+                        phones.devices = next;
+                        view.refresh.doClick(0);
+                        return null;
+                    });
+                    until(() -> view.refresh.isEnabled() && view.phones.getItemCount() == (next.isEmpty() ? 0 : 1)
+                            && (next.isEmpty() || view.phones.getSelectedItem().toString().contains(next.split(" ")[0])));
+                    edt(() -> {
+                        if (next.isEmpty()) view.pin.setText("01234567");
+                        view.action.getModel().setArmed(true);
+                        view.action.getModel().setPressed(false);
+                        view.action.getModel().setArmed(false);
+                        assert view.action.getText().equals("连接手机") && view.usb.isEnabled();
+                        return null;
+                    });
+                }
+                edt(() -> {
+                    phones.devices = "first device model:Phone_1\nsecond device model:Phone_2";
+                    view.refresh.doClick(0);
+                    return null;
+                });
+                until(() -> view.phones.getItemCount() == 2);
+                edt(() -> { view.phones.setSelectedIndex(1); return null; });
+                System.out.println("Target changed during press: USB to USB, USB to IP, IP to USB cancelled");
+                for (int attempt = 1; attempt <= 2; attempt++) {
+                    boolean both = attempt == 1;
+                    edt(() -> {
+                        if (!both) view.lan.doClick(0);
+                        assert view.usb.isSelected() && view.lan.isSelected() == both;
                         assert view.phones.getSelectedIndex() == 1;
                         view.action.doClick(0);
                         assert view.action.getText().equals("取消连接");
@@ -114,7 +176,8 @@ public final class WindowTest {
                             assert usb.in.read() == -1 && phones.removed == attempt;
                             assert Files.isRegularFile(home.resolve(".hybridfilexfer/desktop.properties"));
                             Settings saved = new Settings(home);
-                            assert saved.usb && saved.address.isEmpty() && saved.folder.equals(settings.defaultFolder);
+                            assert saved.address.equals("192.168.1.23") && saved.folder.equals(settings.defaultFolder);
+                            assert edt(() -> view.usb.isSelected() && view.lan.isSelected() == both);
                         }
                     }
                 }

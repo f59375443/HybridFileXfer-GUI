@@ -3,8 +3,6 @@ package top.weixiansen574.hybridfilexfer;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.util.Set;
-
 public class Config {
     public static final int MODE_NORMAL = 0;
     public static final int MODE_ROOT = 1;
@@ -28,14 +26,6 @@ public class Config {
 
     public void setMode(int mode){
         preferences.edit().putInt("mode",mode).apply();
-    }
-
-    public Set<String> getLastInterfaces() {
-        return preferences.getStringSet("last_interfaces", null);
-    }
-
-    public void setLastInterfaces(Set<String> names) {
-        preferences.edit().putStringSet("last_interfaces", names).apply();
     }
 
     public int getServerPort() {

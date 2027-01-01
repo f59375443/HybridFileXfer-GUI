@@ -16,6 +16,11 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.EditText;
+import android.view.WindowManager;
+import android.text.InputType;
+import android.text.InputFilter;
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -42,6 +47,8 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
     String controllerIp;
     String homeDir;
     ProgressDialog progressDialog;
+    private AlertDialog pairing;
+    private char[] code;
     DroidHFXClient client;
     IIOService iioService;
     TextView txvState;
@@ -72,14 +79,47 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
         progressDialog.setCancelable(false);
         progressDialog.setTitle(getString(R.string.connecting));
         progressDialog.setMessage(getString(R.string.starting_io_service));
-        progressDialog.show();
 
         txvState = findViewById(R.id.state);
         txvUploadSpeed = findViewById(R.id.upload_speed);
         txvDownloadSpeed = findViewById(R.id.download_speed);
         lConnections = findViewById(R.id.connections);
 
-        bindAndStartService();
+        requestPairingCode();
+    }
+
+    // Request the code here rather than putting it in the launch intent or settings.
+    private void requestPairingCode() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(SessionAuth.PIN_LENGTH)});
+        input.setHint(R.string.pairing_hint);
+        input.setContentDescription(getString(R.string.pairing_hint));
+        input.setSaveEnabled(false);
+        if (android.os.Build.VERSION.SDK_INT >= 26) input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        pairing = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.pairing_enter, controllerIp))
+                .setView(input)
+                .setNegativeButton(R.string.cancel, (dialog, which) -> finish())
+                .setOnCancelListener(dialog -> finish())
+                .setPositiveButton(R.string.ok, null).create();
+        pairing.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        pairing.show();
+        pairing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            char[] entry = new char[input.length()];
+            input.getText().getChars(0, entry.length, entry, 0);
+            if (!SessionAuth.valid(entry)) {
+                SessionAuth.erase(entry);
+                input.setError(getString(R.string.pairing_hint));
+                return;
+            }
+            code = entry;
+            input.getText().clear();
+            pairing.dismiss();
+            pairing = null;
+            progressDialog.show();
+            bindAndStartService();
+        });
     }
 
     private void bindAndStartService() {
@@ -113,6 +153,8 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
         iioService = IIOService.Stub.asInterface(service);
         progressDialog.setMessage(getString(R.string.connecting_server));
         client = new DroidHFXClient(controllerIp, 5740, homeDir, iioService, context);
+        client.pairWith(code);
+        code = null;
         new ConnectServerTask(new ConnectServerTask.Callback() {
             @Override
             public void onConnectSuccess(List<String> channelNames) {
@@ -141,7 +183,8 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
             public void onVersionMismatch(int localVersion, int remoteVersion) {
                 progressDialog.dismiss();
                 dialogErrorMessage(getString(R.string.connection_failed),
-                        getString(R.string.Inconsistent_protocol_versions,localVersion,remoteVersion));
+                        remoteVersion == 300 ? getString(R.string.pairing_required)
+                                : getString(R.string.Inconsistent_protocol_versions,localVersion,remoteVersion));
             }
 
             @Override
@@ -156,6 +199,13 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
                 progressDialog.setMessage(getString(R.string.connecting_transfer_channel,
                         name, inetAddress.getHostAddress(), bindAddress == null ?
                         "null" : bindAddress.getHostAddress()));
+            }
+
+            @Override
+            public void onTransferChannelSkipped(String name, InetAddress address, Exception reason) {
+                if (!isFinishing() && !isDestroyed()) {
+                    progressDialog.setMessage(getString(R.string.skipped_track, name));
+                }
             }
 
             @Override
@@ -183,7 +233,8 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
             @Override
             public void onError(Throwable th) {
                 progressDialog.dismiss();
-                dialogErrorMessage(getString(R.string.lian_jie_shi_fa_sheng_cuo_wu), th.toString());
+                dialogErrorMessage(getString(R.string.lian_jie_shi_fa_sheng_cuo_wu),
+                        th instanceof SessionAuth.Rejected ? getString(R.string.pairing_failed) : th.toString());
             }
         }, client).execute();
     }
@@ -329,6 +380,8 @@ public class ClientActivity extends AppCompatActivity implements ServiceConnecti
 
     @Override
     protected void onDestroy() {
+        if (pairing != null) pairing.dismiss();
+        SessionAuth.erase(code);
         if (progressDialog != null) progressDialog.dismiss();
         if (client != null) new Thread(client::close, "HFX-client-close").start();
         unbindService();

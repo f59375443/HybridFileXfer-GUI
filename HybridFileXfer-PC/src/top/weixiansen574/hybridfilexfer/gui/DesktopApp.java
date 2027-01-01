@@ -101,20 +101,29 @@ public final class DesktopApp {
         });
         view.setFolder(directory.toString());
         view.ip.setText(settings.address);
-        view.usb.addActionListener(e -> mode(true));
-        view.lan.addActionListener(e -> mode(false));
+        view.usb.addActionListener(e -> channelsChanged());
+        view.lan.addActionListener(e -> channelsChanged());
         view.change.addActionListener(e -> selectDirectory());
         view.open.addActionListener(e -> openDirectory());
         view.refresh.addActionListener(e -> scan());
         view.history.addActionListener(e -> history());
         view.files.addActionListener(e -> chooseFiles());
         view.phones.addActionListener(e -> {
-            if (!busy() && !changing && view.usb.isSelected()) view.deviceHint();
+            if (!changing) updateTarget();
         });
         view.ip.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { validateIp(); }
-            @Override public void removeUpdate(DocumentEvent e) { validateIp(); }
-            @Override public void changedUpdate(DocumentEvent e) { validateIp(); }
+            private void changed() {
+                if (view.pin.getDocument().getLength() > 0) view.pin.setText("");
+                updateTarget();
+            }
+            @Override public void insertUpdate(DocumentEvent e) { changed(); }
+            @Override public void removeUpdate(DocumentEvent e) { changed(); }
+            @Override public void changedUpdate(DocumentEvent e) { changed(); }
+        });
+        view.pin.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { updateTarget(); }
+            @Override public void removeUpdate(DocumentEvent e) { updateTarget(); }
+            @Override public void changedUpdate(DocumentEvent e) { updateTarget(); }
         });
         view.action.addActionListener(e -> {
             if (busy()) stop(false);
@@ -124,30 +133,25 @@ public final class DesktopApp {
         window.pack();
         window.setMinimumSize(new Dimension(802, 555));
         window.setLocationRelativeTo(null);
-        mode(settings.usb);
+        channelsChanged();
     }
 
-    private void mode(boolean usb) {
-        view.chooseMode(usb);
-        if (usb) {
-            view.deviceHint();
+    private void channelsChanged() {
+        view.chooseChannels();
+        updateTarget();
+        if (view.usb.isSelected()) {
             scan();
             discovery.start();
         } else {
             discovery.stop();
-            validateIp();
-            view.ip.requestFocusInWindow();
+            if (view.lan.isSelected()) view.ip.requestFocusInWindow();
         }
     }
 
-    private void validateIp() {
-        if (view.usb.isSelected() || busy()) return;
-        String ip = view.ip.getText().trim();
-        boolean valid = ConnectionSession.validIp(ip);
-        boolean invalid = !valid && !ip.isEmpty();
-        view.hint.setForeground(invalid ? DANGER : MUTED);
-        view.hint.setText(invalid ? "请输入完整的 IP 地址，不加端口或网址前缀。" : "授权后若未自动启动，请回手机应用再点启动。");
-        view.action.setEnabled(valid);
+    private void updateTarget() {
+        if (busy() || disposed) return;
+        if (view.usesUsb() && view.pin.getDocument().getLength() > 0) view.pin.setText("");
+        view.showTarget(deviceSnapshot == null && lastScanError == null, lastScanError != null);
     }
 
     private boolean busy() { return updates.isRunning(); }
@@ -176,32 +180,34 @@ public final class DesktopApp {
                         changing = false;
                         deviceSnapshot = snapshot;
                     }
-                    view.deviceHint();
+                    updateTarget();
                 } catch (ExecutionException | InterruptedException e) {
                     lastScanError = String.valueOf(e.getCause() == null ? e : e.getCause());
                     deviceSnapshot = null;
                     view.phones.removeAllItems();
-                    view.hint.setForeground(DANGER);
-                    view.hint.setText("ADB 不可用，请完整解压程序包或改用局域网。");
-                    view.action.setEnabled(false);
+                    updateTarget();
                 }
             }
         }.execute();
     }
 
     private void connect() {
-        boolean usb = view.usb.isSelected();
+        if (!view.action.isEnabled() || (!view.usb.isSelected() && !view.lan.isSelected())) return;
+        boolean usb = view.usesUsb();
         Adb.Device device = (Adb.Device) view.phones.getSelectedItem();
         String ip = view.ip.getText().trim();
-        if (usb ? device == null || !device.ready() : !ConnectionSession.validIp(ip)) return;
+        if (usb ? device == null || !device.ready() : !ConnectionSession.validIp(ip) || !view.hasPin()) return;
         discovery.stop();
         saved = stopping = false;
         saveError = null;
         view.lock(true);
         view.button("取消连接", false);
         view.status("连接中", BLUE);
-        session = new ConnectionSession(adb, usb ? device.serial : null, ip, directory, directory.equals(settings.defaultFolder));
+        session = new ConnectionSession(adb, usb ? device.serial : null, ip, directory,
+                directory.equals(settings.defaultFolder), view.lan.isSelected());
+        if (!usb) session.pairWith(view.pin.getPassword());
         updates.start();
+        view.pin.setText("");
         update();
         session.start();
     }
@@ -213,8 +219,7 @@ public final class DesktopApp {
         if (session.connected && !saved) {
             saved = true;
             settings.folder = directory;
-            settings.usb = view.usb.isSelected();
-            if (!settings.usb) settings.address = view.ip.getText().trim();
+            if (!view.usesUsb()) settings.address = view.ip.getText().trim();
             try { settings.save(); }
             catch (IOException e) { saveError = "偏好设置保存失败，" + e.getMessage(); }
             view.hint.setText("若要在电脑选择文件，请将两端更新至新版。");
@@ -244,11 +249,11 @@ public final class DesktopApp {
             view.lock(false);
             view.status(session.failed ? "连接异常" : "未连接", session.failed ? DANGER : DesktopPanel.QUIET);
             view.button(session.failed ? "重新连接" : "连接手机", true);
+            updateTarget();
             if (view.usb.isSelected()) {
-                view.deviceHint();
                 scan();
                 discovery.start();
-            } else validateIp();
+            }
         }
     }
 

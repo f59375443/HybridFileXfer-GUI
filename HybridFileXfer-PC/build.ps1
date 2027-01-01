@@ -40,7 +40,7 @@ try {
     $classes = "$work/classes"
     $inputDir = "$work/input"
     New-Item -ItemType Directory -Force $classes,$inputDir | Out-Null
-    $sources = (Get-ChildItem 'src' -Recurse -Filter '*.java').FullName
+    $sources = (Get-ChildItem -LiteralPath 'src','../shared/src' -Recurse -Filter '*.java').FullName
     $flags = @('-J-Duser.language=en','-J-Dfile.encoding=UTF-8','--release','8','-encoding','UTF-8','-proc:none')
     Invoke-JdkTool javac ($flags + @('-cp',"$annotations;$laf",'-d',$classes) + $sources)
     Copy-Item 'src/*.properties' -Destination $classes
@@ -89,7 +89,7 @@ try {
         New-Item -ItemType Directory -Force $image | Out-Null
         Copy-Item -LiteralPath $inputDir -Destination "$image/app" -Recurse
         Invoke-JdkTool jlink @('-J-Duser.language=en','--strip-debug','--no-header-files','--no-man-pages',
-            '--compress=2','--add-modules','java.desktop,java.logging,jdk.unsupported,jdk.localedata,jdk.charsets',
+            '--compress=2','--add-modules','java.desktop,java.logging,jdk.unsupported,jdk.localedata,jdk.charsets,jdk.crypto.ec',
             '--output',"$image/runtime")
         $compiler = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         # Derive Explorer's version fields from the same label as the packaged JAR.

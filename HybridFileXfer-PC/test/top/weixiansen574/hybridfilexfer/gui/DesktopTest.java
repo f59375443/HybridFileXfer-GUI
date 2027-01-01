@@ -56,13 +56,15 @@ public final class DesktopTest {
         }
         Path home = output.resolve("test settings");
         Settings settings = new Settings(home);
-        assert settings.usb && !Files.exists(settings.defaultFolder);
+        assert !Files.exists(settings.defaultFolder);
         settings.folder = home.resolve("中文 目录");
-        settings.usb = false;
         settings.address = "192.168.5.100";
         settings.save();
+        Path preferences = home.resolve(".hybridfilexfer/desktop.properties");
+        assert !new String(Files.readAllBytes(preferences), "ISO-8859-1").contains("mode=");
+        Files.write(preferences, "mode=lan\n".getBytes("US-ASCII"), StandardOpenOption.APPEND);
         Settings reload = new Settings(home);
-        assert !reload.usb && reload.folder.equals(settings.folder) && reload.address.equals(settings.address);
+        assert reload.folder.equals(settings.folder) && reload.address.equals(settings.address);
         assert Utils.averageSpeed(1, 0).equals("—") && Utils.averageSpeed(1, 10).equals("100B/s");
     }
 
@@ -132,10 +134,29 @@ public final class DesktopTest {
     private static void render(Path output) throws IOException {
         DesktopPanel panel = new DesktopPanel();
         panel.setFolder("D:\\Downloads\\多轨快传");
-        panel.deviceHint();
-        image(panel, output, "usb-empty", 874, 548);
+        assert panel.usb.isSelected() && panel.lan.isSelected();
+        assert !panel.action.isEnabled() && !panel.ip.isEnabled();
+        panel.showTarget(false, false);
+        assert panel.ip.isVisible() && !panel.usesUsb() && !panel.action.isEnabled();
+        panel.ip.setText("192.168.1.23");
+        for (String invalid : new String[]{"", "123", "123456789", "1234abcd"}) {
+            panel.pin.setText(invalid);
+            panel.showTarget(false, true);
+            assert !panel.action.isEnabled();
+        }
+        panel.pin.setText("01234567");
+        panel.showTarget(false, true);
+        assert panel.action.isEnabled() && panel.ip.isVisible() && panel.hint.getText().contains("ADB");
+        panel.showTarget(false, false);
+        image(panel, output, "both-lan", 874, 548);
         panel.phones.addItem(Adb.parseDevices("List of devices attached\nXYZ12345\tdevice model:Pixel_9").get(0));
-        panel.deviceHint();
+        panel.showTarget(false, false);
+        assert panel.usesUsb() && panel.action.isEnabled() && !panel.ip.isVisible();
+        image(panel, output, "both", 874, 548);
+        panel.lan.setSelected(false);
+        panel.chooseChannels();
+        panel.showTarget(false, false);
+        assert panel.action.isEnabled() && panel.usesUsb();
         image(panel, output, "usb", 874, 548);
         panel.lock(true);
         panel.status("连接中", Artwork.BLUE);
@@ -143,11 +164,18 @@ public final class DesktopTest {
         panel.showProgress(false, false, "等待手机启动服务", "手机选通道，点“启动服务器并等待连接”。授权后若未自动启动，请再点一次。", "", "", "");
         image(panel, output, "waiting", 790, 516);
         panel.lock(false);
-        panel.chooseMode(false);
-        panel.ip.setText("192.168.1.23");
+        panel.usb.setSelected(false);
+        panel.chooseChannels();
+        panel.showTarget(false, false);
+        assert !panel.action.isEnabled() && !panel.ip.isEnabled() && !panel.phones.isEnabled();
+        panel.lan.setSelected(true);
+        panel.chooseChannels();
+        panel.showTarget(false, false);
+        assert !panel.usesUsb() && panel.ip.isEnabled() && panel.action.isEnabled();
         image(panel, output, "lan", 790, 516);
-        panel.chooseMode(true);
-        panel.deviceHint();
+        panel.usb.setSelected(true);
+        panel.chooseChannels();
+        panel.showTarget(false, false);
         panel.lock(true);
         panel.hint.setText("点击“选择文件”，在手机上允许本次共享。");
         panel.files.setVisible(true);

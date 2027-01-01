@@ -48,8 +48,8 @@
     <string name="transfer_files">Transfer files</string>
     <string name="loading__">Loading…</string>
     <string name="enable">Enable</string>
-    <string name="dian_nao_zhi_ding_wang_ka_ip">Bind network card IP:</string>
-    <string name="you_xi_tong_mo_ren_fen_pei">system default</string>
+    <string name="dian_nao_zhi_ding_wang_ka_ip">Peer bind IP:</string>
+    <string name="you_xi_tong_mo_ren_fen_pei">Automatic</string>
     <string name="dang_qian_wu_ren_wu">No current tasks</string>
     <plurals name="que_ren_shan_chu_">
         <item quantity="one">Delete %1$d item?\n</item>
@@ -120,10 +120,10 @@
     <string name="connection_successful">Connection successful!</string>
     <string name="connecting_controller">Connecting to control channel: %s</string>
     <string name="connection_failed">Connection failed</string>
-    <string name="Inconsistent_protocol_versions">Inconsistent protocol versions, your version: %d, peer version: %d</string>
+    <string name="Inconsistent_protocol_versions">Inconsistent protocol versions, your version: %1$d, peer version: %2$d</string>
     <string name="control_channel_connection_failed">Control channel connection failed. Please check if the server is running, or if the controller channel IP you entered is correct.</string>
-    <string name="connecting_transfer_channel">Connecting to network card: %s, remote address: %s, bind address: %s\n</string>
-    <string name="transfer_channel_connection_failed">Transfer channel [%s][%s] connection failed, error: %s</string>
+    <string name="connecting_transfer_channel">Connecting to network card: %1$s, remote address: %2$s, bind address: %3$s\n</string>
+    <string name="transfer_channel_connection_failed">Transfer channel [%1$s][%2$s] connection failed, error: %3$s</string>
     <string name="c_oom_title">Out of Memory</string>
     <string name="failed_to_create_buffer_block">Could not allocate enough memory. Reduce the buffer count on the other device or close background apps.\nBuffer blocks allocated %1$d / %2$d\nMemory limit %3$d MB</string>
     <string name="c_remote_oom_title">Peer Out of Memory</string>
@@ -146,6 +146,9 @@
     <string name="controller_channel_ip">Controller channel IP</string>
     <string name="any_connectable_network_card_ip">Any connectable network card IP</string>
     <string name="home_dir">Shared directory</string>
+    <string name="select_all_tracks">All</string>
+    <string name="track_skipped">Skipped</string>
+    <string name="trusted_tracks">Start only on trusted networks.</string>
     <string name="usb_only">USB only</string>
     <string name="select_lan">Choose LAN</string>
     <string name="no_lan">No LAN address. Connect to Wi-Fi or enable USB tethering, then refresh.</string>
@@ -156,7 +159,7 @@
     <string name="buffer_range">Enter a whole number between 16 and %d.</string>
     <string name="bind_failed">Cannot start the file service. Check the selected mode and retry.</string>
     <string name="service_stopped_retry">Connection interrupted. Check the selected connections and restart.</string>
-    <string name="allow_usb_debugging">Allow USB debugging</string>
+    <string name="allow_usb_debugging">Allow debugging for USB</string>
     <string name="directory_not_ready">Wait for the folder to open or refresh it and try again.</string>
     <string name="stop_transfer">Stop transfer</string>
     <string name="stop_transfer_message">Disconnect and stop this transfer? Completed files will be kept. Incomplete files may remain as .part files and cannot be resumed.</string>
@@ -172,4 +175,12 @@
     <string name="desktop_busy">PC transfer in progress. Disconnect to stop.</string>
     <string name="desktop_stop">Stop sharing with PC\n%1$s</string>
     <string name="desktop_failed">Transfer failed. Tap to stop sharing\n%1$s</string>
+    <string name="pairing_code">LAN code  %1$s %2$s  ·  3 minutes</string>
+    <string name="pairing_enter">Pair with %1$s</string>
+    <string name="pairing_hint">Enter the 8-digit code on the other phone</string>
+    <string name="pairing_failed">Pairing failed. Restart the server and use its new code.</string>
+    <string name="pairing_expired">Pairing timed out. Restart the server.</string>
+    <string name="pairing_required">Network pairing requires both apps to be updated.</string>
+    <string name="skipped_track">Skipped unreachable channel %1$s</string>
+    <string name="too_many_tracks">Channel limit is %1$d. Extra channels will be marked as skipped.</string>
 </resources>

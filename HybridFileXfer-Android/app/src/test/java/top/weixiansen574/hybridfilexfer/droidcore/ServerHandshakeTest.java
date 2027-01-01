@@ -13,7 +13,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
-import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -25,6 +26,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import top.weixiansen574.hybridfilexfer.core.ControllerIdentifiers;
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
 import top.weixiansen574.hybridfilexfer.core.bean.Directory;
 import top.weixiansen574.hybridfilexfer.core.bean.RemoteFile;
 import top.weixiansen574.hybridfilexfer.core.callback.TransferFileCallback;
@@ -50,6 +52,7 @@ public class ServerHandshakeTest {
     private FutureTask<Void> task;
     private int port;
     private DataInputStream in;
+    private SessionAuth auth;
     private DataOutputStream out;
     private String result;
     private final CountDownLatch connected = new CountDownLatch(1);
@@ -110,31 +113,37 @@ public class ServerHandshakeTest {
         out = new DataOutputStream(control.getOutputStream());
         out.writeBytes("HFXC");
         out.writeInt(version);
-        if (version != 300) {
+        if (version != 300 && version != SessionAuth.VERSION) {
             assertFalse(in.readBoolean());
             assertEquals(300, in.readInt());
             assertEquals(-1, in.read());
             return;
         }
         assertTrue(in.readBoolean());
+        if (version == SessionAuth.VERSION) auth = SessionAuth.client(in, out, true, null);
         int count = in.readInt();
         for (int i = 0; i < count; i++) {
             assertEquals(i == 0 ? "USB_ADB" : "test", in.readUTF());
             assertEquals(4, in.readUnsignedByte());
             assertEquals(0x7f000001, in.readInt());
             assertEquals(0, in.readUnsignedByte());
+            if (auth != null) SessionAuth.verify(in, auth.offer(count, i,
+                    selected(i == 0 ? "USB_ADB" : "test", "127.0.0.1")));
         }
     }
 
     private Socket addUSB() throws IOException {
         Socket data = socket();
+        if (auth != null) data.getOutputStream().write(auth.track(0, true));
         out.writeBoolean(true);
         out.writeUTF("USB_ADB");
         assertTrue(in.readBoolean());
+        if (auth != null) SessionAuth.verify(new DataInputStream(data.getInputStream()), auth.track(0, false));
         return data;
     }
 
     @After public void cleanup() throws Exception {
+        if (auth != null) auth.close();
         if (server != null) server.close();
         for (Socket socket : sockets) socket.close();
         assertTrue(pool.live.isEmpty());
@@ -281,7 +290,7 @@ public class ServerHandshakeTest {
 
     @Test public void failedSecondTrackClosesTheFirst() throws Exception {
         start(2, 5000);
-        connect(300);
+        connect(SessionAuth.VERSION);
         Socket data = addUSB();
         out.writeBoolean(false);
         out.writeUTF("test");
@@ -290,6 +299,52 @@ public class ServerHandshakeTest {
         assertEquals("test", result);
         assertEquals(-1, in.read());
         assertEquals(-1, data.getInputStream().read());
+    }
+
+    @Test public void lanControlOffersOnlyNetworkAddressesAndKeepsPhoneSelection() throws Exception {
+        ServerNetInterface usb = new ServerNetInterface("USB_ADB", InetAddress.getByName("127.0.0.1"), null);
+        ServerNetInterface wifi = new ServerNetInterface("wlan0", InetAddress.getByName("192.0.2.1"), null);
+        ServerNetInterface second = new ServerNetInterface("wlan0", InetAddress.getByName("192.0.2.2"), null);
+        List<ServerNetInterface> selected = java.util.Arrays.asList(usb, wifi, second);
+        List<ServerNetInterface> skipped = new ArrayList<>();
+        StartServerCallback callback = (StartServerCallback) Proxy.newProxyInstance(
+                StartServerCallback.class.getClassLoader(), new Class<?>[]{StartServerCallback.class},
+                (proxy, method, args) -> {
+                    assertEquals("onSkipped", method.getName());
+                    skipped.add((ServerNetInterface) args[0]);
+                    return null;
+                });
+        assertEquals(java.util.Arrays.asList(wifi, second),
+                HFXServer.tracksForControl(false, false, selected, callback));
+        assertEquals(java.util.Arrays.asList(usb, wifi, second),
+                HFXServer.tracksForControl(true, false, selected, callback));
+        assertEquals(Collections.singletonList(usb), skipped);
+        assertEquals(Collections.singletonList(usb), HFXServer.tracksForControl(true, true, selected, callback));
+    }
+
+    @Test public void skipMustMatchAndCannotLeaveNoTransfers() throws Exception {
+        start(2, 5000);
+        connect(SessionAuth.VERSION);
+        out.writeBoolean(false);
+        out.writeUTF("skip:USB_ADB");
+        assertTrue(in.readBoolean());
+        out.writeBoolean(false);
+        out.writeUTF("skip:test");
+        assertFalse(in.readBoolean());
+        task.get(5, TimeUnit.SECONDS);
+        assertEquals("test", result);
+        assertTrue(pool.live.isEmpty());
+    }
+
+    @Test public void wrongSkipNameFailsBeforeAllocating() throws Exception {
+        start(2, 5000);
+        connect(SessionAuth.VERSION);
+        out.writeBoolean(false);
+        out.writeUTF("skip:test");
+        assertFalse(in.readBoolean());
+        task.get(5, TimeUnit.SECONDS);
+        assertEquals("USB_ADB", result);
+        assertTrue(pool.live.isEmpty());
     }
 
     @Test public void partialAllocationIsFreedOnFailure() throws Exception {
@@ -321,25 +376,47 @@ public class ServerHandshakeTest {
         expectStopped();
     }
 
-    @Test public void listenerRejectsUnselectedLocalAddressBeforeHandshake() throws Exception {
-        InetAddress loopback = InetAddress.getByName("127.0.0.1");
-        ServerNetInterface other = new ServerNetInterface("other", InetAddress.getByName("127.0.0.2"), null);
-        try (ServerSocketChannel listener = ServerSocketChannel.open()) {
-            listener.bind(new InetSocketAddress(loopback, 0));
-            port = listener.socket().getLocalPort();
-            FutureTask<Void> accept = new FutureTask<>(() -> {
-                HFXServer.acceptSelected(listener, Collections.singletonList(other)).close();
-                fail("unselected socket reached the handshake");
-                return null;
-            });
-            Thread thread = new Thread(accept, "selected-address");
-            thread.setDaemon(true);
-            thread.start();
-            Socket ignored = socket();
-            assertEquals(-1, ignored.getInputStream().read());
-            listener.close();
-            ExecutionException ex = assertThrows(ExecutionException.class, () -> accept.get(4, TimeUnit.SECONDS));
-            assertTrue(ex.getCause() instanceof IOException);
+    private static ServerNetInterface selected(String name, String ip) throws IOException {
+        return new ServerNetInterface(name, InetAddress.getByName(ip), null);
+    }
+
+    @Test public void multipleSelectedAddressesLeaveUnselectedPortFreeAndCloseTogether() throws Exception {
+        ServerNetInterface first = selected("USB_ADB", "127.0.0.1");
+        ServerNetInterface second = selected("wifi", "127.0.0.2");
+        ServerNetInterface other = selected("not-selected", "127.0.0.3");
+        try (SelectedListeners listeners = new SelectedListeners(0, java.util.Arrays.asList(first, second))) {
+            port = listeners.first().socket().getLocalPort();
+            assertEquals(2, listeners.active.size());
+            assertFalse(listeners.first().socket().getInetAddress().isAnyLocalAddress());
+            try (java.net.ServerSocket untouched = new java.net.ServerSocket(port, 1, other.address);
+                 Socket a = new Socket(first.address, port); Socket b = new Socket(second.address, port);
+                 SocketChannel peerB = listeners.accept(second.address, System.nanoTime() + TimeUnit.SECONDS.toNanos(1));
+                 SocketChannel peerA = listeners.accept(first.address, System.nanoTime() + TimeUnit.SECONDS.toNanos(1))) {
+                assertEquals(second.address, peerB.socket().getLocalAddress());
+                assertEquals(first.address, peerA.socket().getLocalAddress());
+            }
+            assertThrows(SocketTimeoutException.class, () -> listeners.accept(null, System.nanoTime() - 1));
+        }
+        try (java.net.ServerSocket a = new java.net.ServerSocket(port, 1, first.address);
+             java.net.ServerSocket b = new java.net.ServerSocket(port, 1, second.address)) {
+            assertTrue(a.isBound() && b.isBound());
+        }
+    }
+
+    @Test public void skipUnavailableAndExcessWithoutRejectingTheGroup() throws Exception {
+        ServerNetInterface cable = selected("USB_ADB", "127.0.0.1");
+        ServerNetInterface busy = selected("busy", "127.0.0.2");
+        List<ServerNetInterface> tracks = new ArrayList<>();
+        tracks.add(busy);
+        tracks.add(cable);
+        tracks.add(selected("wildcard", "0.0.0.0"));
+        for (int i = 1; i < 130; i++) tracks.add(selected("track" + i, "127.0.0.1"));
+        try (java.net.ServerSocket taken = new java.net.ServerSocket(0, 1, busy.address);
+             SelectedListeners listeners = new SelectedListeners(taken.getLocalPort(), tracks)) {
+            assertEquals(128, listeners.active.size());
+            assertSame(cable, listeners.active.get(0));
+            assertEquals(4, listeners.skipped.size());
+            assertSame(busy, listeners.skipped.get(0));
         }
     }
 

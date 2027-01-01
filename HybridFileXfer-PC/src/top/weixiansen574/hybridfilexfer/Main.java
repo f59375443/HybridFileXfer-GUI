@@ -4,6 +4,7 @@
  */
 package top.weixiansen574.hybridfilexfer;
 
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
 import top.weixiansen574.hybridfilexfer.core.Utils;
 import top.weixiansen574.hybridfilexfer.core.bean.TrafficInfo;
 import top.weixiansen574.hybridfilexfer.core.callback.ClientCallBack;
@@ -200,10 +201,27 @@ public class Main {
             serverAddress = connect;
         }
 
-        try (JdkHFXClient hfxClient = new JdkHFXClient(serverAddress, 5740, homeDir)) {
+        boolean cable = connect.equals("adb");
+        try (JdkHFXClient hfxClient = new JdkHFXClient(serverAddress, 5740, homeDir, cable)) {
+            if (!cable) {
+                java.io.Console console = System.console();
+                if (console == null) {
+                    System.err.println(Strings.get("pairing_console"));
+                    return;
+                }
+                char[] code = console.readPassword("%s ", Strings.get("pairing_prompt"));
+                if (!SessionAuth.valid(code)) {
+                    SessionAuth.erase(code);
+                    System.err.println(Strings.get("pairing_invalid"));
+                    return;
+                }
+                hfxClient.pairWith(code);
+            }
             if (hfxClient.connect(connectServerCallback)) {
                 hfxClient.start(clientCallBack);
             }
+        } catch (SessionAuth.Rejected rejected) {
+            System.err.println(Strings.get("pairing_failed"));
         }
     }
 

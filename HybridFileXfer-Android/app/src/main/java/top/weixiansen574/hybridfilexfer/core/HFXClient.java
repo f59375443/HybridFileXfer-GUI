@@ -6,9 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -34,19 +32,29 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
         this.homeDir = homeDir;
     }
 
+    private char[] pairingCode;
+
+    /** Takes ownership of this one-time code and clears it after the handshake. */
+    public void pairWith(char[] code) {
+        SessionAuth.erase(pairingCode);
+        pairingCode = code;
+    }
+
+    protected boolean usesAdb() { return false; }
+
     protected int controlPort() { return serverPort; }
 
     protected InetSocketAddress transferAddress(String name, InetAddress address) throws IOException {
         return new InetSocketAddress(address, serverPort);
     }
 
-    private SocketChannel open(InetSocketAddress remote, InetAddress bind) throws IOException {
+    SocketChannel open(InetSocketAddress remote, InetAddress bind, int timeoutMs) throws IOException {
         SocketChannel socket = SocketChannel.open();
         opening = socket;
         try {
             if (closed) throw new IOException("Session closed");
             if (bind != null) socket.bind(new InetSocketAddress(bind, 0));
-            socket.socket().connect(remote, 6000);
+            socket.socket().connect(remote, timeoutMs);
             return socket;
         } catch (IOException | RuntimeException e) {
             socket.close();
@@ -55,71 +63,12 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
     }
 
     public boolean connect(ConnectServerCallback callback) throws IOException {
-        try {
-            callback.onConnectingControlChannel(serverControllerAddress, controlPort());
-            ctChannel = new DataByteChannel(open(new InetSocketAddress(serverControllerAddress, controlPort()), null));
-
-            if (closed) throw new IOException("Session closed");
-            ctChannel.writeFully(ByteBuffer.wrap(CLIENT_HEADER.getBytes(StandardCharsets.UTF_8)));
-            ctChannel.writeInt(VERSION_CODE);
-            if (!ctChannel.readBoolean()) {
-                //System.out.println("版本不一致，你的版本：" + VERSION_CODE + "，对方版本：" + ctChannel.readInt());
-                callback.onVersionMismatch(VERSION_CODE, ctChannel.readInt());
-                ctChannel.close();
-                return false;
-            }
-        } catch (IOException e) {
-            //System.out.println("控制通道连接到手机失败，请检查手机的服务端是否启动？");
-            callback.onConnectControlFailed();
-            return false;
-        }
-        int ipCount = ctChannel.readInt();
-        if (ipCount <= 0 || ipCount > 128) throw new IOException("Invalid channel count: " + ipCount);
-        String[] names = new String[ipCount];
-        InetAddress[] addresses = new InetAddress[ipCount];
-        InetAddress[] bindAddresses = new InetAddress[ipCount];
-
-        for (int i = 0; i < ipCount; i++) {
-            String name = ctChannel.readUTF();
-            int length = ctChannel.readUnsignedByte();
-            if (length != 4 && length != 16) throw new IOException("Invalid IP address length");
-            byte[] address = new byte[length];
-            ctChannel.readFully(address);
-            InetAddress inetAddress = InetAddress.getByAddress(address);
-            byte l46 = ctChannel.readByte();
-            InetAddress bindAddress = null;
-            if (l46 != 0) {
-                if (l46 != 4 && l46 != 16) throw new IOException("Invalid bind address length");
-                byte[] bAddress = new byte[l46];
-                ctChannel.readFully(bAddress);
-                bindAddress = InetAddress.getByAddress(bAddress);
-            }
-            names[i] = name;
-            addresses[i] = inetAddress;
-            bindAddresses[i] = bindAddress;
-        }
         connections = new CopyOnWriteArrayList<>();
-        for (int i = 0; i < ipCount; i++) {
-            SocketChannel socketChannel;
-            String name = names[i];
-            InetAddress inetAddress = addresses[i];
-            InetAddress bindAddress = bindAddresses[i];
-            callback.onConnectingTransferChannel(name, inetAddress, bindAddress);
-            try {
-                socketChannel = open(transferAddress(name, inetAddress), bindAddress);
-                String label = TransferConnection.label(Arrays.asList(names), name, inetAddress);
-                connections.add(new TransferConnection(label, new DataByteChannel(socketChannel)));
-                if (closed) throw new IOException("Session closed");
-            } catch (IOException e) {
-                callback.onConnectTransferChannelFailed(name,inetAddress, e);
-                ctChannel.writeBoolean(false);
-                ctChannel.writeUTF(name);
-                ctChannel.close();
-                return false;
-            }
-            ctChannel.writeBoolean(true);
-            ctChannel.writeUTF(name);
-            if (!ctChannel.readBoolean()) throw new IOException("Channel rejected: " + name);
+        try {
+            if (!ClientHandshake.connect(this, callback, pairingCode)) return false;
+        } finally {
+            SessionAuth.erase(pairingCode);
+            pairingCode = null;
         }
         //初始化缓冲区块
         int bufferCount = ctChannel.readInt();
@@ -220,6 +169,7 @@ public abstract class HFXClient extends HFXService implements AutoCloseable {
 
     /** Called by the session owner on every exit, including a partial handshake. */
     @Override public void close() {
+        SessionAuth.erase(pairingCode);
         closed = true;
         isRun = false;
         SocketChannel pending = opening;

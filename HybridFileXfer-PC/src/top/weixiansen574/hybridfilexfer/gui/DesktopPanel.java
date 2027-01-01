@@ -1,6 +1,7 @@
 package top.weixiansen574.hybridfilexfer.gui;
 
 import top.weixiansen574.hybridfilexfer.Adb;
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -15,10 +16,11 @@ final class DesktopPanel extends JPanel {
     static final Color DANGER = new Color(0xB04032);
     static final Color QUIET = new Color(0x64748D);
     static final Font BASE = new Font("Microsoft YaHei UI", Font.PLAIN, 14);
-    final JToggleButton usb = mode("USB 数据线", "usb");
-    final JToggleButton lan = mode("局域网", "wifi");
+    final JCheckBox usb = channel("USB 数据线");
+    final JCheckBox lan = channel("局域网 (Wi-Fi)");
     final JComboBox<Adb.Device> phones = new JComboBox<>();
     final JTextField ip = new JTextField();
+    final JPasswordField pin = new JPasswordField();
     final JTextField folder = new JTextField();
     final JButton change = new JButton("选择…");
     final JButton refresh = link("刷新", "refresh");
@@ -45,14 +47,15 @@ final class DesktopPanel extends JPanel {
 
     DesktopPanel() {
         super(new BorderLayout());
+        action.setModel(new TargetModel());
         setBackground(Color.WHITE);
         setBorder(new EmptyBorder(22, 32, 30, 30));
         add(header(), BorderLayout.NORTH);
         add(form(), BorderLayout.CENTER);
         add(sidebar(), BorderLayout.EAST);
         setPreferredSize(new Dimension(874, 548));
-        usb.setSelected(true);
-        chooseMode(true);
+        chooseChannels();
+        showTarget(true, false);
     }
 
     private JPanel header() {
@@ -75,12 +78,10 @@ final class DesktopPanel extends JPanel {
         form.setOpaque(false);
         form.setBorder(new EmptyBorder(6, 0, 6, 34));
         int i = 0;
-        fieldRow(form, label("连接方式", 15, true, INK), i++, 0, 24);
+        fieldRow(form, label("传输通道（可多选）", 15, true, INK), i++, 0, 24);
         JPanel switcher = rounded(SUBTLE, 13);
         switcher.setLayout(new GridLayout(1, 2, 4, 0));
         switcher.setBorder(new EmptyBorder(4, 4, 4, 4));
-        ButtonGroup group = new ButtonGroup();
-        group.add(usb); group.add(lan);
         switcher.add(usb); switcher.add(lan);
         fieldRow(form, switcher, i++, 9, 48);
 
@@ -92,7 +93,14 @@ final class DesktopPanel extends JPanel {
         ip.getAccessibleContext().setAccessibleName("手机 IP 地址");
         fields.setOpaque(false);
         fields.add(phones, "usb");
-        fields.add(ip, "lan");
+        JPanel network = new JPanel(new BorderLayout(8, 0));
+        network.setOpaque(false);
+        pin.putClientProperty("JTextField.placeholderText", "8 位配对码");
+        pin.getAccessibleContext().setAccessibleName("手机显示的 8 位配对码");
+        pin.setPreferredSize(new Dimension(136, 42));
+        network.add(ip, BorderLayout.CENTER);
+        network.add(pin, BorderLayout.EAST);
+        fields.add(network, "lan");
         fieldRow(form, fields, i++, 6, 42);
         fieldRow(form, hint, i++, 5, 23);
 
@@ -189,26 +197,123 @@ final class DesktopPanel extends JPanel {
         return right;
     }
 
-    void chooseMode(boolean byUsb) {
-        usb.setSelected(byUsb);
-        lan.setSelected(!byUsb);
-        usb.setForeground(byUsb ? BLUE : MUTED);
-        lan.setForeground(byUsb ? MUTED : BLUE);
-        field.setText(byUsb ? "手机设备" : "手机 IP 地址");
-        field.setLabelFor(byUsb ? phones : ip);
-        refresh.setVisible(byUsb);
-        fieldCards.show(fields, byUsb ? "usb" : "lan");
-        hint.setForeground(MUTED);
-        hint.setText(byUsb ? "正在检测已连接的设备…" : "授权后若未自动启动，请回手机应用再点启动。");
-        artwork.setMode(byUsb, false);
+    void chooseChannels() {
+        boolean cable = usb.isSelected(), network = lan.isSelected();
+        usb.setForeground(cable ? BLUE : MUTED);
+        lan.setForeground(network ? BLUE : MUTED);
+        refresh.setVisible(cable);
         headline.setForeground(INK);
-        headline.setText(byUsb ? "用数据线连接" : "通过局域网连接");
-        rows[0].setText(byUsb ? "开启 USB 调试，用数据线连接电脑。" : "手机和电脑接入同一可信局域网。");
-        rows[1].setText(byUsb ? "手机允许调试，电脑点“连接手机”。" : "选中可用网卡，取消勾选 USB_ADB。");
-        rows[2].setText(byUsb ? "手机勾选 USB_ADB，启动服务器。" : "手机启动服务，电脑填写 IP 并连接。");
+        if (cable && network) {
+            headline.setText("USB + 局域网");
+            rows[0].setText("插线允许调试，或填 IP 和配对码。");
+            rows[1].setText("手机保留全选，点“启动服务器”。");
+            rows[2].setText("电脑点“连接手机”，使用可用通道。");
+        } else if (cable) {
+            headline.setText("用数据线连接");
+            rows[0].setText("开启 USB 调试，用数据线连接电脑。");
+            rows[1].setText("手机允许调试，电脑点“连接手机”。");
+            rows[2].setText("手机选“仅 USB”，启动服务器。");
+        } else if (network) {
+            headline.setText("通过局域网连接");
+            rows[0].setText("手机和电脑接入同一可信局域网。");
+            rows[1].setText("手机启动服务，查看局域网 IP。");
+            rows[2].setText("输入手机 IP 和配对码，点“连接手机”。");
+        } else {
+            headline.setText("请选择传输通道");
+            rows[0].setText("插了数据线，可选 USB。");
+            rows[1].setText("在同一可信网络，可选局域网。");
+            rows[2].setText("同时勾选即可使用多通道。");
+        }
         modes.show(guide, "steps");
         status("未连接", QUIET);
         button("连接手机", true);
+    }
+
+    // One control connection discovers all data tracks. Never guess a target
+    // when several phones are listed or a device is waiting for authorization.
+    boolean usesUsb() {
+        return usb.isSelected() && (!lan.isSelected() || phones.getItemCount() != 0);
+    }
+
+    // Discovery still runs while the user holds the mouse button or Space.
+    // Cancel a press across a target change, even if the pointer re-enters
+    // the button or the previous target reappears before release.
+    private final class TargetModel extends DefaultButtonModel {
+        private String pressedTarget;
+        private boolean invalid;
+
+        private String target() {
+            Adb.Device device = (Adb.Device) phones.getSelectedItem();
+            return usb.isSelected() + "/" + lan.isSelected() + "/" + (usesUsb()
+                    ? "usb/" + (device == null ? "" : device.serial)
+                    : "ip/" + ip.getText().trim());
+        }
+
+        void checkTarget() {
+            if (isPressed() && !target().equals(pressedTarget)) invalid = true;
+        }
+
+        @Override public void setPressed(boolean pressed) {
+            if (pressed && !isPressed() && isEnabled()) {
+                pressedTarget = target();
+                invalid = false;
+            } else if (!pressed && isPressed()) {
+                checkTarget();
+                if (invalid) {
+                    setArmed(false);
+                    hint.setText("连接目标已变化，请核对后重新点击。");
+                }
+            }
+            super.setPressed(pressed);
+        }
+    }
+
+    boolean hasPin() {
+        char[] chars = pin.getPassword();
+        try { return SessionAuth.valid(chars); }
+        finally { SessionAuth.erase(chars); }
+    }
+
+    void showTarget(boolean detecting, boolean adbError) {
+        ((TargetModel) action.getModel()).checkTarget();
+        boolean cable = usb.isSelected(), network = lan.isSelected();
+        boolean byUsb = usesUsb() || (cable && detecting);
+        phones.setEnabled(cable);
+        ip.setEnabled(network && !byUsb);
+        pin.setEnabled(network && !byUsb);
+        ip.setVisible(!byUsb);
+        pin.setVisible(!byUsb);
+        field.setText(byUsb ? "手机设备" : "手机 IP 地址和配对码");
+        field.setLabelFor(byUsb ? phones : ip);
+        fieldCards.show(fields, byUsb ? "usb" : "lan");
+        artwork.setMode(byUsb, false);
+        hint.setForeground(MUTED);
+        if (!cable && !network) {
+            action.setEnabled(false);
+            hint.setText("请至少勾选一个传输通道。");
+        } else if (cable && detecting) {
+            action.setEnabled(false);
+            hint.setText("正在检测已连接的设备…");
+        } else if (byUsb) {
+            if (adbError) {
+                action.setEnabled(false);
+                hint.setForeground(DANGER);
+                hint.setText("ADB 不可用，请完整解压程序包或改用局域网。");
+            } else deviceHint();
+        } else {
+            String address = ip.getText().trim();
+            boolean valid = ConnectionSession.validIp(address);
+            if (!valid && !address.isEmpty()) {
+                hint.setForeground(DANGER);
+                hint.setText("请输入完整的 IP 地址，不加端口或网址前缀。");
+            } else if (cable) {
+                hint.setText((adbError ? "ADB 不可用" : "未检测到 USB 设备") + "，请填手机 IP 和配对码。");
+            } else {
+                hint.setText("手机启动服务后，输入本次显示的配对码。");
+            }
+            if (valid && !hasPin()) hint.setText("请填写手机本次启动服务后显示的 8 位配对码。");
+            action.setEnabled(valid && hasPin());
+        }
     }
 
     void setFolder(String path) {
@@ -224,7 +329,7 @@ final class DesktopPanel extends JPanel {
 
     void showProgress(boolean live, boolean error, String header, String message,
                       String tracks, String rate, String currentFile) {
-        artwork.setMode(usb.isSelected(), live);
+        artwork.setMode(usesUsb(), live);
         headline.setForeground(error ? DANGER : INK);
         headline.setText(header);
         if (!message.equals(instructions.getText())) {
@@ -247,7 +352,8 @@ final class DesktopPanel extends JPanel {
 
     void lock(boolean busy) {
         usb.setEnabled(!busy); lan.setEnabled(!busy);
-        phones.setEnabled(!busy); ip.setEnabled(!busy);
+        ((TargetModel) action.getModel()).invalid = true;
+        phones.setEnabled(!busy); ip.setEnabled(!busy); pin.setEnabled(!busy);
         refresh.setEnabled(!busy); change.setEnabled(!busy);
     }
 
@@ -262,9 +368,10 @@ final class DesktopPanel extends JPanel {
         return Math.max(only, -1);
     }
 
-    void deviceHint() {
+    private void deviceHint() {
         Adb.Device device = (Adb.Device) phones.getSelectedItem();
-        String text = "请核对设备，连接时会尝试打开手机端。";
+        String text = lan.isSelected() ? "通过 USB 获取手机的局域网地址，无需手填 IP。"
+                : "请核对设备，连接时会尝试打开手机端。";
         if (device == null) text = phones.getItemCount() == 0 ? "未发现手机，请检查数据线和 USB 调试。" : "请从列表选择要连接的手机。";
         else if ("unauthorized".equals(device.state)) text = "请解锁手机，在弹窗中允许这台电脑调试。";
         else if (!device.ready()) text = "设备尚未就绪，请重新插拔数据线。";
@@ -320,12 +427,13 @@ final class DesktopPanel extends JPanel {
         return label;
     }
 
-    private static JToggleButton mode(String label, String image) {
-        JToggleButton button = new JToggleButton(label, icon(image));
-        button.setIconTextGap(7);
-        button.setFont(BASE.deriveFont(Font.BOLD));
-        button.putClientProperty("FlatLaf.style", "arc: 10; background: #EEF2F8; selectedBackground: #FFFFFF; selectedForeground: #2958D9; borderWidth: 0; focusWidth: 1");
-        return button;
+    private static JCheckBox channel(String text) {
+        JCheckBox box = new JCheckBox(text, true);
+        box.setOpaque(false);
+        box.setHorizontalAlignment(SwingConstants.CENTER);
+        box.setIconTextGap(8);
+        box.setFont(BASE.deriveFont(Font.BOLD));
+        return box;
     }
 
     private static JButton link(String text, String image) {

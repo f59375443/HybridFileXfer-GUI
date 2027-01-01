@@ -26,6 +26,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.Toast;
+import android.widget.TextView;
+import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -40,6 +42,7 @@ import java.util.List;
 import rikka.shizuku.Shizuku;
 import top.weixiansen574.async.BackstageTask;
 import top.weixiansen574.hybridfilexfer.aidl.IIOService;
+import top.weixiansen574.hybridfilexfer.core.SessionAuth;
 import top.weixiansen574.hybridfilexfer.core.bean.ServerNetInterface;
 import top.weixiansen574.hybridfilexfer.droidcore.HFXServer;
 import top.weixiansen574.hybridfilexfer.droidcore.DesktopAccess;
@@ -80,6 +83,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         toTransfer.setOnClickListener(this);
         spinnerMode = findViewById(R.id.spinner_mode);
         findViewById(R.id.refresh).setOnClickListener(this);
+        findViewById(R.id.select_all_tracks).setOnClickListener(this);
         findViewById(R.id.usb_only).setOnClickListener(this);
         findViewById(R.id.select_lan).setOnClickListener(this);
 
@@ -88,7 +92,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         layoutManager.setOrientation(RecyclerView.VERTICAL);
         recyclerView.setLayoutManager(layoutManager);
 
-        netCardsAdapter = new NetCardsAdapter(this, config.getLastInterfaces());
+        netCardsAdapter = new NetCardsAdapter(this);
         recyclerView.setAdapter(netCardsAdapter);
         if (savedInstanceState != null) {
             pendingAction = savedInstanceState.getInt("pendingAction");
@@ -135,7 +139,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 startActivityForResult(new Intent(context, TransferActivity.class), REQUEST_CODE_TRANSFER);
             }
         } else if (binding == null) {
-            if (id == R.id.usb_only) {
+            if (id == R.id.select_all_tracks) {
+                netCardsAdapter.selectAll();
+            } else if (id == R.id.usb_only) {
                 netCardsAdapter.selectOnly(0);
             } else if (id == R.id.refresh) {
                 if (!netCardsAdapter.reload(netCardsAdapter.snapshot())) {
@@ -178,12 +184,16 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             }
             isShizuku = true;
         }
+        if (selectedInterfaces.size() > SessionAuth.MAX_TRACKS) {
+            Toast.makeText(this, getString(R.string.too_many_tracks, SessionAuth.MAX_TRACKS), Toast.LENGTH_LONG).show();
+        }
         bindAndStartService(selectedInterfaces);
     }
 
     private void setEditing(boolean enabled) {
         netCardsAdapter.setEnableModify(enabled);
         spinnerMode.setEnabled(enabled);
+        findViewById(R.id.select_all_tracks).setEnabled(enabled);
         findViewById(R.id.usb_only).setEnabled(enabled);
         findViewById(R.id.select_lan).setEnabled(enabled);
         findViewById(R.id.refresh).setEnabled(enabled);
@@ -238,6 +248,17 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
     }
 
+    void showPairingCode(@Nullable String code) {
+        TextView status = findViewById(R.id.pairing_status);
+        if (code == null) {
+            status.setText(R.string.trusted_tracks);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            status.setText(getString(R.string.pairing_code, code.substring(0, 4), code.substring(4)));
+        }
+    }
+
     private void startListening(IIOService io, List<ServerNetInterface> selected) {
         HFXServer current = new HFXServer(io);
         server = current;
@@ -263,9 +284,26 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             }
 
             @Override
+            public void onPairingCode(String code) {
+                if (server == current) showPairingCode(code);
+            }
+
+            @Override
+            public void onPairingExpired() {
+                if (server != current) return;
+                Toast.makeText(context, R.string.pairing_expired, Toast.LENGTH_LONG).show();
+                changeToStartState();
+            }
+
+            @Override
             public void onAccepted(ServerNetInterface network) {
                 if (server != current) return;
                 netCardsAdapter.changeItemState(network, getString(R.string.yi_lian_jie));
+            }
+
+            @Override
+            public void onSkipped(ServerNetInterface network) {
+                if (server == current) netCardsAdapter.changeItemState(network, getString(R.string.track_skipped));
             }
 
             @Override
@@ -296,7 +334,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 toTransfer.setEnabled(true);
                 HFXServer.instance = current;
                 showDesktopAccess();
-                config.setLastInterfaces(netCardsAdapter.selectedNames());
                 startServerBtn.setText(R.string.duan_kai_lian_jie);
             }
 
@@ -304,7 +341,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             public void onError(Throwable th) {
                 if (server != current) return;
                 if (HFXServer.instance == current) finishActivity(REQUEST_CODE_TRANSFER);
-                Toast.makeText(context, R.string.service_stopped_retry, Toast.LENGTH_LONG).show();
+                Toast.makeText(context, th instanceof SessionAuth.Rejected
+                        ? R.string.pairing_failed : R.string.service_stopped_retry, Toast.LENGTH_LONG).show();
                 changeToStartState();
             }
         };
@@ -605,6 +643,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     }
 
     private void changeToStartState() {
+        showPairingCode(null);
         dismissSharing();
         desktop = null;
         toTransfer.setText(R.string.transfer_files);
@@ -618,6 +657,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     }
 
     private void disconnect(boolean toast) {
+        showPairingCode(null);
         HFXServer previous = server;
         if (previous == null) {
             changeToStartState();

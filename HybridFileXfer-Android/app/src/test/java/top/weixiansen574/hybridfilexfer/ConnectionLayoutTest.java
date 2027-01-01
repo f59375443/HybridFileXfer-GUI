@@ -76,10 +76,13 @@ public class ConnectionLayoutTest {
             assertTrue(mode.getWidth() > 0);
             assertTrue(mode.getRight() < refresh.getLeft());
             assertTrue(activity.findViewById(R.id.rec_view_net_cards).getHeight() > 0);
-            for (int id : new int[]{R.id.usb_only, R.id.select_lan, R.id.start_server, R.id.to_transfer}) {
+            for (int id : new int[]{R.id.select_all_tracks, R.id.usb_only, R.id.select_lan, R.id.start_server, R.id.to_transfer}) {
                 TextView button = activity.findViewById(id);
                 assertTrue(button.getWidth() > 0);
                 assertNotNull(button.getLayout());
+                if (id == R.id.select_all_tracks || id == R.id.usb_only || id == R.id.select_lan) {
+                    assertEquals(button.getText().toString(), 1, button.getLineCount());
+                }
                 int required = button.getLayout().getHeight() + button.getCompoundPaddingTop()
                         + button.getCompoundPaddingBottom();
                 assertTrue(button.getText().toString(), required <= button.getHeight());

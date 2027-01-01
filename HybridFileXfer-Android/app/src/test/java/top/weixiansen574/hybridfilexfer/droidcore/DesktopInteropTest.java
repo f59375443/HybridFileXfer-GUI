@@ -174,14 +174,22 @@ public class DesktopInteropTest {
     }
 
     @Test public void twoWayTransferWithDesktopJar() throws Exception {
-        runTransfer(false);
+        runTransfer(false, true, true);
     }
 
     @Test public void desktopPicksFilesInBothDirections() throws Exception {
-        runTransfer(true);
+        runTransfer(true, true, true);
     }
 
-    private void runTransfer(boolean desktopInitiates) throws Exception {
+    @Test public void withoutCableSkipsUsbAndTransfersOnLan() throws Exception {
+        runTransfer(false, false, true);
+    }
+
+    @Test public void usbOnlySkipsOfferedLanAndTransfersOnCable() throws Exception {
+        runTransfer(false, true, false);
+    }
+
+    private void runTransfer(boolean desktopInitiates, boolean usb, boolean lan) throws Exception {
         String jar = System.getenv("HFX_PC_JAR");
         assumeTrue("Set HFX_PC_JAR to the built desktop JAR", jar != null);
         assertTrue(new File(jar).isFile());
@@ -210,19 +218,32 @@ public class DesktopInteropTest {
             Class<?> session = loader.loadClass(PKG + "core.callback.ClientCallBack");
             CountDownLatch bound = new CountDownLatch(1);
             InetAddress local = InetAddress.getByName("127.0.0.1");
+            InetAddress network = InetAddress.getByName("127.0.0.2");
+            java.util.concurrent.atomic.AtomicReference<char[]> pin = new java.util.concurrent.atomic.AtomicReference<>();
             List<ServerNetInterface> tracks = Arrays.asList(new ServerNetInterface("USB_ADB", local, null),
-                    new ServerNetInterface("test", local, null));
+                    new ServerNetInterface("test", network, null));
             Future<?> started = threads.submit(() -> {
-                server.startServer(0, tracks, 4, 4, callback(StartServerCallback.class, name -> {
-                    if (name.equals("onStatedServer")) bound.countDown();
-                }));
+                StartServerCallback listener = (StartServerCallback) Proxy.newProxyInstance(
+                        StartServerCallback.class.getClassLoader(), new Class<?>[]{StartServerCallback.class},
+                        (proxy, method, args) -> {
+                            if (method.getName().equals("onPairingCode") && args[0] != null) {
+                                pin.set(((String) args[0]).toCharArray());
+                                bound.countDown();
+                            }
+                            return null;
+                        });
+                server.startServer(0, tracks, 4, 4, listener);
                 return null;
             });
             assertTrue(bound.await(5, TimeUnit.SECONDS));
             int port = server.serverSocketChannel.socket().getLocalPort();
             Object share = shared.getConstructor(Path.class).newInstance(pc.toPath());
-            Object client = desktop.getConstructor(String.class, int.class, shared, int.class)
-                    .newInstance("127.0.0.1", port, share, port);
+            Object client = lan
+                    ? desktop.getConstructor(String.class, int.class, shared, int.class)
+                        .newInstance(usb ? "127.0.0.1" : "127.0.0.2", port, share, usb ? port : 0)
+                    : desktop.getConstructor(String.class, int.class, shared, int.class, boolean.class)
+                        .newInstance("127.0.0.1", port, share, port, false);
+            if (!usb) desktop.getMethod("pairWith", char[].class).invoke(client, (Object) pin.get());
             List<String> events = new CopyOnWriteArrayList<>();
             Object picker = desktopInitiates ? desktop.getMethod("enableDesktopControl").invoke(client) : null;
             try (AutoCloseable ignored = (AutoCloseable) client) {
@@ -236,7 +257,11 @@ public class DesktopInteropTest {
                     server.watchIdleConnection();
                     return null;
                 });
-                assertEquals(2, server.getConnectionListINames().size());
+                assertEquals(usb && lan ? Arrays.asList("USB_ADB", "test")
+                        : Collections.singletonList(usb ? "USB_ADB" : "test"), server.getConnectionListINames());
+                // For a LAN control connection the server omits USB before advertising tracks.
+                assertEquals(lan ? 0 : 1, Collections.frequency(events, "onTransferChannelSkipped"));
+                if (!usb) assertArrayEquals(new char[8], pin.get());
                 assertEquals(pc.getCanonicalPath(), server.getRemoteHomeDir());
                 if (picker != null) {
                     selectFromDesktop(server, access, picker, pc, content, events);

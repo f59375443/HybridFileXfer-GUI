@@ -19,6 +19,7 @@ public class JdkHFXClient extends HFXClient {
 
     private final SharedFolder folder;
     private final int forwardedPort;
+    private final boolean lan;
     private DesktopControl desktop;
     private SharedFolder selection;
 
@@ -56,26 +57,39 @@ public class JdkHFXClient extends HFXClient {
     }
 
     public JdkHFXClient(String serverControllerAddress, int serverPort, String homeDir) {
+        this(serverControllerAddress, serverPort, homeDir, false);
+    }
+
+    public JdkHFXClient(String serverControllerAddress, int serverPort, String homeDir, boolean adb) {
         super(serverControllerAddress, serverPort, homeDir);
         this.folder = null;
-        this.forwardedPort = 0;
+        this.forwardedPort = adb ? serverPort : 0;
+        this.lan = true;
     }
 
     public JdkHFXClient(String address, int serverPort, SharedFolder folder, int forwardedPort) {
+        this(address, serverPort, folder, forwardedPort, true);
+    }
+
+    public JdkHFXClient(String address, int serverPort, SharedFolder folder, int forwardedPort, boolean lan) {
         super(address, serverPort, folder.root.toString());
         this.folder = folder;
         this.forwardedPort = forwardedPort;
+        this.lan = lan;
     }
+
+    @Override protected boolean usesAdb() { return forwardedPort != 0; }
 
     @Override protected int controlPort() {
         return forwardedPort == 0 ? serverPort : forwardedPort;
     }
 
     @Override protected InetSocketAddress transferAddress(String name, InetAddress address) throws IOException {
-        if (folder != null && "USB_ADB".equals(name)) {
+        if ("USB_ADB".equals(name)) {
             if (forwardedPort == 0) throw new IOException("请在手机上取消勾选 USB_ADB，或改用 USB 连接。");
             return new InetSocketAddress("127.0.0.1", forwardedPort);
         }
+        if (!lan) throw new IOException("电脑已取消勾选局域网");
         // USB control and USB data use adb. Other tracks still use the phone's real port.
         return super.transferAddress(name, address);
     }
